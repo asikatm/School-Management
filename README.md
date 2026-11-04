@@ -175,6 +175,23 @@ Portal → Homework, exams & results also shows the class diary and learning res
 (`overview`, `notices`, `timetable`, `attendance`, `homework`, `diary`, `resources`, `exams`, `results`, `transcript`, `photo`).
 A guardian sees their children; a student sees themself. Student logins are created from the student profile ("Student portal login", user name = admission number).
 
+**Family dashboard** (Portal → Family dashboard, `/family`; a guardian lands here after signing in, PRT-01/09): one card per child with
+today's attendance, term %, homework to hand in, next exam and latest result, plus the family's upcoming exams and notices.
+
+**Result trends** (student portal → Results, `api/portal/students/{id}/results/trend`, PRT-04): % per published exam with the section
+average, a line chart once there are two or more exams, and each subject against the class average.
+
+**Profile update requests** (PRT-07): in the student portal's Profile tab a guardian asks to change the child's or a guardian's phone,
+e-mail, address, occupation or medical note (`api/portal/students/{id}/profile-requests`); the office approves or refuses with a reason in
+Students → Profile update requests (`api/students/profile-requests`). Approval writes the change (audited), the guardian is told in-app,
+and the request keeps old and new values as the history. Mobile numbers are stored as +8801XXXXXXXXX.
+
+**Teacher home** (Portal → Teacher home, `/teacher`, `api/teacher/home`, PRT-06): a phone-friendly page with today's periods and cover,
+the teacher's classes, and what is waiting — today's register, hand-ins to mark, mark sheets to finish and leave applications to decide.
+
+Not built yet in 4.12: PRT-02/06 native or installable apps with push and offline sync, PRT-03 fee payment (needs FEE), PRT-08 forms and
+consents (phase 2).
+
 **Notice board** (Administration → Notice board, `api/notices`): notices for students, parents and/or staff by campus and class, with pin,
 expiry and an attachment. Students see student notices and guardians parent notices in the portal; staff see staff notices. Publishing
 tells the audience in-app; urgent notices also go to primary guardians by SMS. Posting needs `notices.manage` (Vice-Principal, Head of

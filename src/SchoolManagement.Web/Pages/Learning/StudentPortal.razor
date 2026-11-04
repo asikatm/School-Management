@@ -60,7 +60,7 @@ else
                 o.LatestResult is { } l ? $"{l.ExamName} · {l.Grade}" : null, Color.Primary)
         </MudGrid>
 
-        <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4" ActivePanelIndexChanged="TabChanged" KeepPanelsAlive="false">
+        <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4" ActivePanelIndex="activeTab" ActivePanelIndexChanged="TabChanged" KeepPanelsAlive="false">
             <MudTabPanel Text="Today" Icon="@Icons.Material.Filled.Today">
                 <MudGrid Spacing="3">
                     <MudItem xs="12" md="6">
@@ -226,6 +226,43 @@ else
             </MudTabPanel>
 
             <MudTabPanel Text="Results" Icon="@Icons.Material.Filled.WorkspacePremium">
+                @if (trend is { Exams.Count: > 0 })
+                {
+                    <MudPaper Class="pa-3 mb-3" Outlined="true">
+                        <MudText Typo="Typo.subtitle1" Class="mb-1"><b>Progress over exams</b></MudText>
+                        @if (trend.Exams.Count > 1)
+                        {
+                            <MudChart ChartType="ChartType.Line" ChartSeries="@trendSeries" XAxisLabels="@trendLabels" Width="100%" Height="260px" />
+                        }
+                        <div style="overflow-x:auto">
+                            <table class="sp-grid">
+                                <tr>
+                                    <th style="text-align:left">Subject</th>
+                                    @foreach (var e in trend.Exams) { <th>@e.ExamName<br /><small>you / class average</small></th> }
+                                </tr>
+                                <tr>
+                                    <th style="text-align:left">Overall</th>
+                                    @foreach (var e in trend.Exams) { <td><b>@e.Percent.ToString("0.#")</b> / @(e.SectionAverage?.ToString("0.#") ?? "—")</td> }
+                                </tr>
+                                @foreach (var s in trend.Subjects)
+                                {
+                                    <tr>
+                                        <th style="text-align:left;font-weight:500">@s.Subject</th>
+                                        @for (var i = 0; i < trend.Exams.Count; i++)
+                                        {
+                                            var mine = s.Percents[i];
+                                            var avg = s.SectionAverages[i];
+                                            <td style="@(mine is { } m && avg is { } a ? (m >= a ? "color:#15803d" : "color:#b91c1c") : "")">
+                                                @(mine?.ToString("0.#") ?? "—") / @(avg?.ToString("0.#") ?? "—")
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </table>
+                        </div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Green: above the class average · red: below it</MudText>
+                    </MudPaper>
+                }
                 <div class="d-flex justify-end mb-2">
                     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="@(() => OpenFile($"{Base}/transcript"))" Disabled="@(results.Count == 0)">Transcript</MudButton>
                 </div>
@@ -244,6 +281,70 @@ else
                     </RowTemplate>
                     <NoRecordsContent><MudText>No results have been published yet.</MudText></NoRecordsContent>
                 </MudTable>
+            </MudTabPanel>
+
+            <MudTabPanel Text="Profile" Icon="@Icons.Material.Filled.ContactPage">
+                @if (profile is not null)
+                {
+                    <MudGrid Spacing="3">
+                        <MudItem xs="12" md="6">
+                            <MudPaper Class="pa-3" Outlined="true">
+                                <div class="d-flex align-center mb-2">
+                                    <MudText Typo="Typo.subtitle1"><b>@profile.Name</b> · @profile.AdmissionNo</MudText>
+                                    <MudSpacer />
+                                    @if (profile.CanRequest)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Edit"
+                                                   OnClick="@(() => RequestChange(SchoolManagement.Domain.Students.ProfileTarget.Student, null, profile.StudentFields))">Request a change</MudButton>
+                                    }
+                                </div>
+                                @foreach (var f in profile.StudentFields) { <div class="fd-line"><span>@f.Label</span><span>@(f.Value ?? "—")</span></div> }
+                            </MudPaper>
+                        </MudItem>
+                        @foreach (var g in profile.Guardians)
+                        {
+                            <MudItem xs="12" md="6">
+                                <MudPaper Class="pa-3" Outlined="true">
+                                    <div class="d-flex align-center mb-2">
+                                        <MudText Typo="Typo.subtitle1"><b>@g.Name</b> · @g.Relationship@(g.IsPrimary ? " · primary contact" : "")@(g.IsMe ? " (you)" : "")</MudText>
+                                        <MudSpacer />
+                                        @if (profile.CanRequest)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Edit"
+                                                       OnClick="@(() => RequestChange(SchoolManagement.Domain.Students.ProfileTarget.Guardian, g.GuardianId, g.Fields))">Request a change</MudButton>
+                                        }
+                                    </div>
+                                    @foreach (var f in g.Fields) { <div class="fd-line"><span>@f.Label</span><span>@(f.Value ?? "—")</span></div> }
+                                </MudPaper>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                    @if (!profile.CanRequest)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">Guardians can ask the school to change these details from their own login.</MudText>
+                    }
+                    @if (profile.Requests.Count > 0)
+                    {
+                        <MudText Typo="Typo.h6" Class="mt-4 mb-2">Change requests</MudText>
+                        @foreach (var r in profile.Requests)
+                        {
+                            <MudPaper Class="pa-3 mb-2" Outlined="true">
+                                <div class="d-flex flex-wrap align-center gap-2">
+                                    <b>@(r.GuardianName ?? profile.Name)</b>
+                                    <MudChip T="string" Size="Size.Small" Color="@RequestColor(r.Status)">@Format.Enum(r.Status)</MudChip>
+                                    <small class="mud-text-secondary">@Format.DateTime(r.RequestedAtUtc)</small>
+                                    <MudSpacer />
+                                    @if (r.Status == SchoolManagement.Domain.Students.ProfileRequestStatus.Pending && profile.CanRequest)
+                                    {
+                                        <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => CancelRequest(r)">Withdraw</MudButton>
+                                    }
+                                </div>
+                                @foreach (var ch in r.Changes) { <div><small>@ch.Label: <s>@(ch.Old ?? "—")</s> → <b>@(ch.New ?? "—")</b></small></div> }
+                                @if (r.DecisionNote is not null) { <div><small>Office: @r.DecisionNote</small></div> }
+                            </MudPaper>
+                        }
+                    }
+                }
             </MudTabPanel>
         </MudTabs>
     }
@@ -265,6 +366,8 @@ else
     .sp-grid .sp-break { background: var(--mud-palette-background-gray); color: var(--mud-palette-text-secondary); }
     .sp-grid tr.sp-today { background: var(--mud-palette-primary-hover); }
     .sp-past td { opacity: .55; }
+    .fd-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--mud-palette-lines-default); font-size: 14px; }
+    .fd-line span:first-child { color: var(--mud-palette-text-secondary); }
     .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 620px; }
     .cal-head { text-align: center; font-size: 12px; font-weight: 600; color: var(--mud-palette-text-secondary); }
     .cal-day { border: 1px solid var(--mud-palette-lines-default); border-radius: 6px; min-height: 54px; padding: 4px 6px; display: flex; flex-direction: column; font-size: 12px; font-weight: 600; }
@@ -282,6 +385,16 @@ else
     private ChildMonth? month;
     private List<StudentHomework> homework = [];
     private List<StudentResultSummary> results = [];
+    private ResultTrend? trend;
+    private List<ChartSeries> trendSeries = [];
+    private string[] trendLabels = [];
+    private PortalProfile? profile;
+    private int activeTab;
+
+    [SupplyParameterFromQuery(Name = "child")] public Guid? ChildQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabQuery { get; set; }
+
+    private const int ProfileTab = 7;
 
     private string Base => $"api/portal/students/{current!.StudentId}";
 
@@ -308,7 +421,9 @@ else
     protected override async Task OnInitializedAsync()
     {
         await Run(async () => students = await Api.GetAsync<List<PortalStudent>>("api/portal/students"));
-        if (students.Count > 0) await Select((students.FirstOrDefault(s => s.IsSelf) ?? students[0]).StudentId);
+        if (students.Count == 0) return;
+        await Select((students.FirstOrDefault(s => s.StudentId == ChildQuery) ?? students.FirstOrDefault(s => s.IsSelf) ?? students[0]).StudentId);
+        if (TabQuery == "profile") await TabChanged(ProfileTab);
     }
 
     private async Task Select(Guid? id)
@@ -317,7 +432,8 @@ else
         if (current is null) return;
         overview = null;
         photo = null;
-        (notices, routine, exams, month, homework, results) = ([], null, [], null, [], []);
+        (notices, routine, exams, month, homework, results, trend, profile) = ([], null, [], null, [], [], null, null);
+        activeTab = 0;
         await Run(async () => overview = await Api.GetAsync<PortalOverview>($"{Base}/overview"));
         if (overview?.HasPhoto == true)
         {
@@ -333,6 +449,7 @@ else
     // Each tab loads when opened.
     private async Task TabChanged(int index)
     {
+        activeTab = index;
         switch (index)
         {
             case 1: await Run(async () => notices = await Api.GetAsync<List<NoticeView>>($"{Base}/notices")); break;
@@ -340,8 +457,49 @@ else
             case 3: await Run(async () => exams = await Api.GetAsync<List<PortalExam>>($"{Base}/exams")); break;
             case 4: if (month is null) await LoadMonth(LearningUi.Today.Year, LearningUi.Today.Month); break;
             case 5: await LoadHomework(); break;
-            case 6: await Run(async () => results = await Api.GetAsync<List<StudentResultSummary>>($"{Base}/results")); break;
+            case 6:
+                await Run(async () =>
+                {
+                    results = await Api.GetAsync<List<StudentResultSummary>>($"{Base}/results");
+                    trend = await Api.GetAsync<ResultTrend>($"{Base}/results/trend");
+                });
+                if (trend is not null)
+                {
+                    trendLabels = trend.Exams.Select(e => e.ExamName.Length > 18 ? e.ExamName[..18] + "…" : e.ExamName).ToArray();
+                    trendSeries =
+                    [
+                        new ChartSeries { Name = "My %", Data = trend.Exams.Select(e => (double)e.Percent).ToArray() },
+                        new ChartSeries { Name = "Class average", Data = trend.Exams.Select(e => (double)(e.SectionAverage ?? 0)).ToArray() }
+                    ];
+                }
+                break;
+            case ProfileTab: await LoadProfile(); break;
         }
+    }
+
+    private async Task LoadProfile() => await Run(async () => profile = await Api.GetAsync<PortalProfile>($"{Base}/profile"));
+
+    private static Color RequestColor(SchoolManagement.Domain.Students.ProfileRequestStatus s) => s switch
+    {
+        SchoolManagement.Domain.Students.ProfileRequestStatus.Approved => Color.Success,
+        SchoolManagement.Domain.Students.ProfileRequestStatus.Rejected => Color.Error,
+        SchoolManagement.Domain.Students.ProfileRequestStatus.Pending => Color.Warning,
+        _ => Color.Default
+    };
+
+    private async Task RequestChange(SchoolManagement.Domain.Students.ProfileTarget target, Guid? guardianId, IReadOnlyList<ProfileField> fields)
+    {
+        var parameters = new DialogParameters<ProfileChangeDialog>
+        {
+            { x => x.StudentId, current!.StudentId }, { x => x.Target, target }, { x => x.GuardianId, guardianId }, { x => x.Fields, fields }
+        };
+        var dialog = await Dialogs.ShowAsync<ProfileChangeDialog>("Request a change", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false }) await LoadProfile();
+    }
+
+    private async Task CancelRequest(ProfileRequestView r)
+    {
+        if (await Run(() => Api.PostAsync($"api/portal/students/profile-requests/{r.Id}/cancel"), "Request withdrawn.")) await LoadProfile();
     }
 
     private async Task LoadMonth(int year, int m) =>

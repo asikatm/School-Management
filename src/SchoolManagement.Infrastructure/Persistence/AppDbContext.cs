@@ -135,6 +135,7 @@ public abstract class AppDbContext : DbContext
     public DbSet<IdCard> IdCards => Set<IdCard>();
     public DbSet<WithdrawalRequest> WithdrawalRequests => Set<WithdrawalRequest>();
     public DbSet<TransferCertificate> TransferCertificates => Set<TransferCertificate>();
+    public DbSet<ProfileUpdateRequest> ProfileUpdateRequests => Set<ProfileUpdateRequest>();
 
     // ACA
     public DbSet<Room> Rooms => Set<Room>();

@@ -2,6 +2,7 @@ using SchoolManagement.Api.Modules.Academics;
 using SchoolManagement.Api.Modules.Attendance;
 using SchoolManagement.Api.Modules.Communication;
 using SchoolManagement.Api.Modules.Exams;
+using SchoolManagement.Api.Modules.Students.Services;
 using SchoolManagement.Domain.Attendance;
 using SchoolManagement.Domain.Learning;
 using SchoolManagement.Infrastructure.Storage;
@@ -39,6 +40,7 @@ public sealed class FamilyPortalController(
     TimetableService timetable,
     ClassRoster roster,
     NoticeService notices,
+    Students.Services.ProfileRequestService profiles,
     IFileStorage storage,
     ICurrentUser currentUser) : ControllerBase
 {
@@ -103,6 +105,26 @@ public sealed class FamilyPortalController(
     {
         await portal.EnsureAsync(studentId, ct);
         return await RoutineAsync(studentId, ct);
+    }
+
+    // ---- result trends (PRT-04)
+
+    [HttpGet("{studentId:guid}/results/trend")]
+    public Task<ResultTrend> ResultTrend(Guid studentId, CancellationToken ct) => results.TrendAsync(studentId, ct);
+
+    // ---- profile and change requests (PRT-07)
+
+    [HttpGet("{studentId:guid}/profile")]
+    public Task<PortalProfile> Profile(Guid studentId, CancellationToken ct) => profiles.ProfileAsync(studentId, ct);
+
+    [HttpPost("{studentId:guid}/profile-requests")]
+    public Task<ProfileRequestView> RequestChange(Guid studentId, ProfileChangeRequest request, CancellationToken ct) => profiles.RequestAsync(studentId, request, ct);
+
+    [HttpPost("profile-requests/{requestId:guid}/cancel")]
+    public async Task<IActionResult> CancelChange(Guid requestId, CancellationToken ct)
+    {
+        await profiles.CancelAsync(requestId, ct);
+        return NoContent();
     }
 
     // ---- notices

@@ -42,6 +42,18 @@ internal static class ModelConfiguration
         ConfigureLearning(b);
         ConfigureExams(b);
 
+        b.Entity<ProfileUpdateRequest>(e =>
+        {
+            e.Property(x => x.ChangesJson).HasMaxLength(4000);
+            e.Property(x => x.OldValuesJson).HasMaxLength(4000);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.DecisionNote).HasMaxLength(500);
+            e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            e.HasIndex(x => x.StudentId);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId);
+            e.HasOne<Guardian>().WithMany().HasForeignKey(x => x.GuardianId);
+        });
+
         b.Entity<Notice>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(Name);

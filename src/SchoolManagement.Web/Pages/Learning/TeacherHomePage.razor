@@ -1,0 +1,135 @@
+@page "/teacher"
+@inherits AppPage
+
+<PageTitle>Teacher home</PageTitle>
+
+@if (home is null)
+{
+    <MudProgressLinear Indeterminate="@Busy" Color="Color.Primary" />
+}
+else
+{
+    <div class="th-hero mb-4">
+        <div class="th-greet">@Greeting(), @home.Name.Split(' ')[0]!</div>
+        <div class="th-sub">@home.Date.ToString("dddd, dd MMMM yyyy") · @home.Day.Items.Count(i => i.Status != "Covered") period@(home.Day.Items.Count == 1 ? "" : "s") today@(home.Todos.Count > 0 ? $" · {home.Todos.Count} thing(s) waiting" : "")</div>
+        @if (home.ClosedReason is not null || home.Day.Holiday is not null)
+        {
+            <div class="th-pill mt-2">No school today: @(home.Day.Holiday ?? home.ClosedReason)</div>
+        }
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.HowToReg" Href="attendance">Take attendance</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Assignment" Href="learning/homework">Homework</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.EditNote" Href="exams/my-marks">My mark sheets</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Grading" Href="learning/gradebook">Gradebook</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.BeachAccess" Href="attendance/me">My attendance & leave</MudButton>
+    </div>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudText Typo="Typo.h6" Class="mb-2">Waiting for you</MudText>
+            @if (home.Todos.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true">All done — nothing is waiting.</MudAlert>
+            }
+            @foreach (var todo in home.Todos)
+            {
+                <MudPaper Class="th-todo mb-2" Outlined="true" @onclick="@(() => Nav.NavigateTo(todo.Link))">
+                    <MudIcon Icon="@TodoIcon(todo.Kind)" Color="@TodoColor(todo.Kind)" />
+                    <div style="flex:1">
+                        <div><b>@todo.Title</b></div>
+                        @if (todo.Detail is not null) { <small class="mud-text-secondary">@todo.Detail</small> }
+                    </div>
+                    <MudChip T="string" Size="Size.Small" Color="@TodoColor(todo.Kind)">@todo.Count</MudChip>
+                    <MudIcon Icon="@Icons.Material.Filled.ChevronRight" />
+                </MudPaper>
+            }
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudText Typo="Typo.h6" Class="mb-2">Today's periods</MudText>
+            @if (home.Day.Items.Count == 0) { <MudText Color="Color.Secondary">No periods today.</MudText> }
+            @foreach (var item in home.Day.Items)
+            {
+                var s = item.Slot;
+                var section = home.Sections.FirstOrDefault(x => x.SectionId == s.SectionId);
+                var now = TimeOnly.FromDateTime(LearningUi.NowLocal);
+                <div class="th-period @(s.StartTime <= now && now < s.EndTime ? "th-now" : "") @(item.Status == "Covered" ? "th-off" : "")">
+                    <div class="th-time">@Time(s.StartTime)<br /><small>@Time(s.EndTime)</small></div>
+                    <div style="flex:1;min-width:0">
+                        <b>@s.SubjectName</b> · @s.SectionLabel
+                        <div><small>@s.PeriodName@(s.RoomName is null ? "" : $" · {s.RoomName}")@(item.Detail is null ? "" : $" · {item.Detail}")</small></div>
+                    </div>
+                    @if (item.Status == "Cover") { <MudChip T="string" Size="Size.Small" Color="Color.Warning">Cover</MudChip> }
+                    @if (item.Status != "Covered")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.HowToReg" Size="Size.Small" title="Register"
+                                       Href="@($"attendance?section={s.SectionId}{(section is null ? "" : $"&campus={section.CampusId}")}")" />
+                    }
+                </div>
+            }
+        </MudItem>
+    </MudGrid>
+
+    <MudText Typo="Typo.h6" Class="mt-5 mb-2">My classes</MudText>
+    <MudGrid Spacing="3">
+        @if (home.Sections.Count == 0)
+        {
+            <MudItem xs="12"><MudText Color="Color.Secondary">You have no classes allocated yet. Ask the office (Timetable → Teacher allocation).</MudText></MudItem>
+        }
+        @foreach (var c in home.Sections)
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <MudPaper Class="pa-3" Outlined="true" Style="height:100%">
+                    <div class="d-flex align-center gap-2">
+                        <MudText Typo="Typo.subtitle1"><b>@c.Label</b></MudText>
+                        @if (c.IsClassTeacher) { <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">Class teacher</MudChip> }
+                    </div>
+                    <MudText Typo="Typo.caption" Class="d-block">@c.Students students@(c.Subjects.Count == 0 ? "" : $" · {string.Join(", ", c.Subjects)}")</MudText>
+                    @if (c.IsClassTeacher && c.RegisterTaken is { } taken)
+                    {
+                        <MudChip T="string" Size="Size.Small" Class="mt-1" Color="@(taken ? Color.Success : Color.Warning)">@(taken ? "Register taken today" : "Register not taken yet")</MudChip>
+                    }
+                    <div class="d-flex flex-wrap gap-1 mt-2">
+                        <MudButton Size="Size.Small" Href="@($"attendance?section={c.SectionId}&campus={c.CampusId}")">Register</MudButton>
+                        <MudButton Size="Size.Small" Href="learning/diary">Diary</MudButton>
+                        <MudButton Size="Size.Small" Href="@($"learning/gradebook?campus={c.CampusId}&section={c.SectionId}")">Gradebook</MudButton>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+<style>
+    .th-hero { padding: 22px; border-radius: 16px; color: #fff; background: linear-gradient(120deg, #3b2a6e 0%, #1d6fb8 60%, #2a9d8f 100%); }
+    .th-greet { font-size: 26px; font-weight: 700; }
+    .th-sub { opacity: .9; }
+    .th-pill { display: inline-block; background: rgba(255,255,255,.2); border-radius: 999px; padding: 3px 12px; font-size: 13px; }
+    .th-todo { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; }
+    .th-todo:hover { background: var(--mud-palette-action-default-hover); }
+    .th-period { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--mud-palette-lines-default); margin-bottom: 6px; }
+    .th-period.th-now { border-color: var(--mud-palette-primary); background: var(--mud-palette-primary-hover); }
+    .th-period.th-off { opacity: .55; }
+    .th-time { min-width: 70px; font-weight: 600; font-size: 13px; }
+</style>
+
+@code {
+    private TeacherHome? home;
+
+    private static string Time(TimeOnly t) => t.ToString("hh:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Greeting() => LearningUi.NowLocal.Hour switch { < 12 => "Good morning", < 17 => "Good afternoon", _ => "Good evening" };
+
+    private static string TodoIcon(string kind) => kind switch
+    {
+        "register" => Icons.Material.Filled.HowToReg,
+        "homework" => Icons.Material.Filled.Assignment,
+        "marks" => Icons.Material.Filled.EditNote,
+        _ => Icons.Material.Filled.EventBusy
+    };
+
+    private static Color TodoColor(string kind) => kind switch { "register" => Color.Error, "marks" => Color.Warning, "homework" => Color.Info, _ => Color.Secondary };
+
+    protected override async Task OnInitializedAsync() => await Run(async () => home = await Api.GetAsync<TeacherHome>("api/teacher/home"));
+}

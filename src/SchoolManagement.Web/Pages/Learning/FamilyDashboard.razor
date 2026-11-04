@@ -1,0 +1,150 @@
+@page "/family"
+@inherits AppPage
+@using SchoolManagement.Domain.Attendance
+@using SchoolManagement.Web.Pages.Attendance
+
+<PageTitle>Family dashboard</PageTitle>
+
+<div class="fd-hero mb-4">
+    <div class="fd-greet">@Greeting(), @(Session.Me?.User.FullName)!</div>
+    <div class="fd-sub">@LearningUi.NowLocal.ToString("dddd, dd MMMM yyyy") · @children.Count child@(children.Count == 1 ? "" : "ren") at Lighthouse</div>
+    @if (children.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <span class="fd-pill">@children.Count(c => c.Overview?.Today is AttendanceMark.Present or AttendanceMark.Late) of @children.Count in school today</span>
+            <span class="fd-pill">@children.Sum(c => c.Overview?.HomeworkPending ?? 0) homework to hand in</span>
+            <span class="fd-pill">@exams.Count upcoming exam@(exams.Count == 1 ? "" : "s")</span>
+        </div>
+    }
+</div>
+
+@if (children.Count == 0 && !Busy)
+{
+    <MudAlert Severity="Severity.Info">No student is linked to your account yet. Please contact the school office.</MudAlert>
+}
+
+<MudGrid Spacing="3" Class="mb-4">
+    @foreach (var c in children)
+    {
+        var o = c.Overview;
+        <MudItem xs="12" md="6" lg="4">
+            <MudPaper Class="pa-4" Elevation="1" Style="height:100%">
+                <div class="d-flex align-center gap-3 mb-3">
+                    <div class="fd-avatar">@Initials(c.Student.Name)</div>
+                    <div>
+                        <MudText Typo="Typo.h6"><b>@c.Student.Name</b></MudText>
+                        <MudText Typo="Typo.caption">@(c.Student.ClassName ?? "No class") · @c.Student.AdmissionNo</MudText>
+                    </div>
+                </div>
+                @if (o is null)
+                {
+                    <MudProgressLinear Indeterminate="true" />
+                }
+                else
+                {
+                    <div class="fd-row"><span>Today</span><MudChip T="string" Size="Size.Small" Color="AttendanceUi.Color(o.Today)">@(o.Today is { } t ? Format.Enum(t) : "Not marked yet")</MudChip></div>
+                    <div class="fd-row"><span>Attendance this term</span><b style="@PercentStyle(o.Term.Percent)">@(o.Term.Percent is { } p ? $"{p:0.#}%" : "—")</b></div>
+                    <div class="fd-row"><span>Homework to hand in</span><b>@o.HomeworkPending</b></div>
+                    <div class="fd-row"><span>Next exam</span><span>@(o.NextExam is { } e ? $"{e.Name} · {Format.Date(e.StartDate)}" : "—")</span></div>
+                    <div class="fd-row"><span>Latest result</span><span>@(o.LatestResult is { } r ? $"{r.ExamName}: {(r.Gpa is { } g ? $"GPA {g:0.00}" : $"{r.Percent:0.#}%")} ({r.Grade})" : "—")</span></div>
+                    @if (o.TodayClasses.Count > 0)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">Today: @string.Join(" · ", o.TodayClasses.Select(x => x.SubjectCode))</MudText>
+                    }
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Href="@($"student?child={c.Student.StudentId}")">Open</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Href="portal">Attendance & leave</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Href="@($"student?child={c.Student.StudentId}&tab=profile")">Contact details</MudButton>
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+@if (children.Count > 0)
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">Upcoming exams</MudText>
+                @if (exams.Count == 0) { <MudText Color="Color.Secondary">None scheduled.</MudText> }
+                @foreach (var (child, e) in exams)
+                {
+                    <div class="fd-row"><span><b>@child</b> · @e.Name</span><span>@Format.Date(e.StartDate)@(e.SeatNo is null ? "" : $" · {e.Room} seat {e.SeatNo}")</span></div>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">Notices</MudText>
+                @if (notices.Count == 0) { <MudText Color="Color.Secondary">No notices.</MudText> }
+                @foreach (var n in notices)
+                {
+                    <div class="mb-2">
+                        <div class="d-flex align-center gap-2">
+                            @if (n.IsPinned) { <MudIcon Icon="@Icons.Material.Filled.PushPin" Size="Size.Small" Color="Color.Primary" /> }
+                            <b>@n.Title</b>
+                            @if (n.IsUrgent) { <MudChip T="string" Size="Size.Small" Color="Color.Error">Urgent</MudChip> }
+                            <MudSpacer /><small class="mud-text-secondary">@Format.Date(n.PublishedAtUtc)</small>
+                        </div>
+                        <MudText Typo="Typo.body2" Style="white-space:pre-wrap;max-height:3em;overflow:hidden">@n.Body</MudText>
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+<style>
+    .fd-hero { padding: 24px; border-radius: 16px; color: #fff; background: linear-gradient(120deg, #0b3d6e 0%, #1d6fb8 60%, #2a9d8f 100%); }
+    .fd-greet { font-size: 26px; font-weight: 700; }
+    .fd-sub { opacity: .9; }
+    .fd-pill { background: rgba(255,255,255,.18); border-radius: 999px; padding: 3px 12px; font-size: 13px; }
+    .fd-avatar { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700;
+                 color: #fff; background: linear-gradient(135deg, #1d6fb8, #2a9d8f); }
+    .fd-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 0; border-bottom: 1px dashed var(--mud-palette-lines-default); font-size: 14px; }
+    .fd-row:last-of-type { border-bottom: none; }
+</style>
+
+@code {
+    private sealed class Child
+    {
+        public required PortalStudent Student { get; init; }
+        public PortalOverview? Overview { get; set; }
+    }
+
+    private List<Child> children = [];
+    private List<(string Child, PortalExam Exam)> exams = [];
+    private List<NoticeView> notices = [];
+
+    private static string Greeting() => LearningUi.NowLocal.Hour switch { < 12 => "Good morning", < 17 => "Good afternoon", _ => "Good evening" };
+    private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
+    private static string PercentStyle(decimal? p) => p switch { null => "", < 75 => "color:#b91c1c", < 85 => "color:#b45309", _ => "color:#15803d" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        List<PortalStudent> list = [];
+        await Run(async () => list = await Api.GetAsync<List<PortalStudent>>("api/portal/students"));
+        children = list.Select(s => new Child { Student = s }).ToList();
+        // Each child's card loads on its own.
+        await Task.WhenAll(children.Select(async c =>
+        {
+            try
+            {
+                c.Overview = await Api.GetAsync<PortalOverview>($"api/portal/students/{c.Student.StudentId}/overview");
+                var upcoming = await Api.GetAsync<List<PortalExam>>($"api/portal/students/{c.Student.StudentId}/exams");
+                var mine = await Api.GetAsync<List<NoticeView>>($"api/portal/students/{c.Student.StudentId}/notices");
+                lock (exams) exams.AddRange(upcoming.Where(e => e.EndDate >= LearningUi.Today).Select(e => (c.Student.Name.Split(' ')[0], e)));
+                lock (notices) notices.AddRange(mine.Where(n => notices.All(x => x.Id != n.Id)));
+            }
+            catch (ApiException ex)
+            {
+                Snackbar.Add(ex.Describe(), Severity.Error);
+            }
+            StateHasChanged();
+        }));
+        exams = exams.OrderBy(e => e.Exam.StartDate).ToList();
+        notices = notices.DistinctBy(n => n.Id).OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.PublishedAtUtc).Take(8).ToList();
+    }
+}

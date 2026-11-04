@@ -302,9 +302,9 @@ else if (loading)
     protected override async Task OnInitializedAsync()
     {
         // Students have their own home: the student portal.
-        if (Session.Me?.User.UserType == "Student")
+        if (Session.Me?.User.UserType is "Student" or "Guardian")
         {
-            Nav.NavigateTo("student", replace: true);
+            Nav.NavigateTo(Session.Me.User.UserType == "Student" ? "student" : "family", replace: true);
             return;
         }
         // Each widget loads on its own; a failing one shows "—" instead of breaking the page.

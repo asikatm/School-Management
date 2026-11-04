@@ -56,6 +56,12 @@ public record TranscriptSubject(string SubjectName, IReadOnlyList<TranscriptMark
 public record Transcript(Guid StudentId, string AdmissionNo, string Name, string? NameBn, DateOnly DateOfBirth, string Campus, DateOnly AdmissionDate,
     IReadOnlyList<TranscriptYear> Years, IReadOnlyList<TranscriptSubject> Subjects, decimal? CumulativeGpa, decimal? CumulativePercent);
 
+public record TrendPoint(Guid ExamId, string ExamName, DateOnly EndDate, decimal Percent, decimal? Gpa, decimal? SectionAverage);
+
+public record SubjectTrend(string Subject, IReadOnlyList<decimal?> Percents, IReadOnlyList<decimal?> SectionAverages);
+
+public record ResultTrend(IReadOnlyList<TrendPoint> Exams, IReadOnlyList<SubjectTrend> Subjects);
+
 public record GradeCount(string Grade, int Count);
 
 public record SubjectAnalysis(Guid SubjectId, string Name, int Candidates, decimal Average, decimal PassPercent, decimal Highest, decimal Lowest,
@@ -340,6 +346,34 @@ public sealed class ResultService(
         var years = await db.AcademicYears.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(y => y.Id, y => y.Name, ct);
         return rows.OrderByDescending(x => x.e.EndDate).Select(x => new StudentResultSummary(x.e.Id, x.e.Name, x.e.Type, years.GetValueOrDefault(x.e.AcademicYearId, "?"),
             x.e.EndDate, x.r.Percent, x.r.Grade, x.r.Gpa, x.r.Passed, x.r.SectionRank, x.e.PublishedAtUtc)).ToList();
+    }
+
+    /// <summary>PRT-04: the student's published results over time, each with the section average, and per subject.</summary>
+    public async Task<ResultTrend> TrendAsync(Guid studentId, CancellationToken ct)
+    {
+        await portal.EnsureAsync(studentId, ct);
+        var mine = await db.ExamResults.IgnoreQueryFilters().AsNoTracking().Where(r => r.StudentId == studentId)
+            .Join(db.Exams.IgnoreQueryFilters().Where(e => !e.IsDeleted && e.ResultStatus == ResultStatus.Published), r => r.ExamId, e => e.Id, (r, e) => new { r, e })
+            .ToListAsync(ct);
+        mine = mine.OrderBy(x => x.e.EndDate).ToList();
+        var points = new List<TrendPoint>();
+        var subjectRows = new Dictionary<string, (decimal?[] Mine, decimal?[] Average)>();
+        for (var i = 0; i < mine.Count; i++)
+        {
+            var (r, e) = (mine[i].r, mine[i].e);
+            var section = await db.ExamResults.IgnoreQueryFilters().AsNoTracking().Where(x => x.ExamId == e.Id && x.SectionId == r.SectionId)
+                .Select(x => new { x.Percent, x.SubjectsJson }).ToListAsync(ct);
+            points.Add(new TrendPoint(e.Id, e.Name, e.EndDate, r.Percent, r.Gpa, section.Count == 0 ? null : Math.Round(section.Average(x => x.Percent), 1)));
+            var sectionSubjects = section.SelectMany(x => JsonSerializer.Deserialize<List<SubjectResult>>(x.SubjectsJson, Json) ?? [])
+                .Where(s => s.Percent is not null && s.Status != "EX").GroupBy(s => s.Name).ToDictionary(g => g.Key, g => Math.Round(g.Average(s => s.Percent!.Value), 1));
+            foreach (var s in JsonSerializer.Deserialize<List<SubjectResult>>(r.SubjectsJson, Json) ?? [])
+            {
+                if (!subjectRows.TryGetValue(s.Name, out var row)) subjectRows[s.Name] = row = (new decimal?[mine.Count], new decimal?[mine.Count]);
+                row.Mine[i] = s.Status == "EX" ? null : s.Percent;
+                row.Average[i] = sectionSubjects.TryGetValue(s.Name, out var avg) ? avg : null;
+            }
+        }
+        return new ResultTrend(points, subjectRows.OrderBy(x => x.Key).Select(x => new SubjectTrend(x.Key, x.Value.Mine, x.Value.Average)).ToList());
     }
 
     public async Task<string> ReportCardForStudentAsync(Guid examId, Guid studentId, string baseUrl, CancellationToken ct)

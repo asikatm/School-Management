@@ -19,7 +19,9 @@ public static partial class NavCatalog
 
     public static NavGroup Portal { get; } = new("Portal", Icons.Material.Filled.FamilyRestroom,
     [
+        new NavItem("Family dashboard", "family", Icons.Material.Filled.Diversity3, P.Portal.Parent),
         new NavItem("Student portal", "student", Icons.Material.Filled.School, P.Portal.Student, P.Portal.Parent),
+        new NavItem("Teacher home", "teacher", Icons.Material.Filled.CoPresent, P.Learning.Teach, P.Attendance.Take, P.Exams.Marks),
         new NavItem("My children", "portal", Icons.Material.Filled.ChildCare, P.Portal.Parent),
         new NavItem("Homework, exams & results", "portal/learning", Icons.Material.Filled.AutoStories, P.Portal.Parent, P.Portal.Student),
     ]);

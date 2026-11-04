@@ -102,6 +102,7 @@ builder.Services.AddScoped<GradebookService>();
 builder.Services.AddSingleton<IScheduledJob, HomeworkReminderJob>();
 
 builder.Services.AddScoped<AttendanceHistory>();
+builder.Services.AddScoped<ProfileRequestService>();
 builder.Services.AddScoped<SchoolManagement.Api.Modules.Communication.NoticeService>();
 builder.Services.AddScoped<Grading>();
 builder.Services.AddScoped<ExamService>();

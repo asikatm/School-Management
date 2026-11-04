@@ -1,0 +1,43 @@
+@inherits AppPage
+@using SchoolManagement.Domain.Students
+@* PRT-07: a guardian asks the office to change contact/address details. Nothing changes until the office approves. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">The school office checks and approves the change; you will get a notification.</MudAlert>
+        @foreach (var f in Fields)
+        {
+            <MudTextField @bind-Value="values[f.Key]" Label="@f.Label" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" MaxLength="500"
+                          Lines="@(f.Key.Contains("Address") || f.Key == "SpecialNeeds" ? 2 : 1)" />
+        }
+        <MudTextField @bind-Value="reason" Label="Note for the office (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="500" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@(Busy || !Changed)">Send request</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter, EditorRequired] public Guid StudentId { get; set; }
+    [Parameter] public ProfileTarget Target { get; set; }
+    [Parameter] public Guid? GuardianId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<ProfileField> Fields { get; set; } = [];
+
+    private Dictionary<string, string?> values = [];
+    private string? reason;
+
+    private bool Changed => Fields.Any(f => (string.IsNullOrWhiteSpace(values[f.Key]) ? null : values[f.Key]!.Trim()) != f.Value);
+
+    protected override void OnInitialized() => values = Fields.ToDictionary(f => f.Key, f => f.Value);
+
+    private async Task Save()
+    {
+        var changes = Fields.Where(f => (string.IsNullOrWhiteSpace(values[f.Key]) ? null : values[f.Key]!.Trim()) != f.Value)
+            .ToDictionary(f => f.Key, f => values[f.Key]);
+        if (await Run(() => Api.PostAsync<ProfileRequestView>($"api/portal/students/{StudentId}/profile-requests",
+                new ProfileChangeRequest(Target, GuardianId, changes, reason)), "Request sent to the school office."))
+            MudDialog.Close(DialogResult.Ok(true));
+    }
+}

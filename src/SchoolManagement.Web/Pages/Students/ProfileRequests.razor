@@ -1,0 +1,80 @@
+@page "/students/profile-requests"
+@inherits AppPage
+@using SchoolManagement.Domain.Students
+
+<PageTitle>Profile update requests</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-1">Profile update requests</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Guardians ask from the portal to change phone numbers, e-mail or address. Approving applies the change to the record (kept in the audit trail);
+    refusing needs a reason, which the guardian sees.
+</MudText>
+
+<MudChipSet T="ProfileRequestStatus?" SelectedValue="status" SelectedValueChanged="StatusChanged" CheckMark="true" SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+    <MudChip T="ProfileRequestStatus?" Value="ProfileRequestStatus.Pending" Color="Color.Warning">Pending</MudChip>
+    <MudChip T="ProfileRequestStatus?" Value="ProfileRequestStatus.Approved" Color="Color.Success">Approved</MudChip>
+    <MudChip T="ProfileRequestStatus?" Value="ProfileRequestStatus.Rejected" Color="Color.Error">Refused</MudChip>
+    <MudChip T="ProfileRequestStatus?" Value="null">All</MudChip>
+</MudChipSet>
+
+<MudTable T="ProfileRequestView" Items="items" Dense="true" Hover="true" Elevation="1" Loading="Busy">
+    <HeaderContent>
+        <MudTh>Student</MudTh><MudTh>Whose details</MudTh><MudTh>Change</MudTh><MudTh>Asked by</MudTh><MudTh>Status</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd><MudLink Href="@($"students/{context.StudentId}")"><b>@context.StudentName</b></MudLink><br /><small>@context.AdmissionNo</small></MudTd>
+        <MudTd>@(context.Target == ProfileTarget.Guardian ? $"Guardian: {context.GuardianName}" : "Student")</MudTd>
+        <MudTd>
+            @foreach (var c in context.Changes)
+            {
+                <div><small>@c.Label: <s>@(c.Old ?? "—")</s> → <b>@(c.New ?? "—")</b></small></div>
+            }
+            @if (context.Reason is not null) { <div><small class="mud-text-secondary">Note: @context.Reason</small></div> }
+        </MudTd>
+        <MudTd>@context.RequestedBy<br /><small>@Format.DateTime(context.RequestedAtUtc)</small></MudTd>
+        <MudTd>
+            <MudChip T="string" Size="Size.Small" Color="@(context.Status switch { ProfileRequestStatus.Approved => Color.Success, ProfileRequestStatus.Rejected => Color.Error, ProfileRequestStatus.Pending => Color.Warning, _ => Color.Default })">
+                @Format.Enum(context.Status)
+            </MudChip>
+            @if (context.DecidedBy is not null) { <br /><small>@context.DecidedBy@(context.DecisionNote is null ? "" : $": {context.DecisionNote}")</small> }
+        </MudTd>
+        <MudTd Style="white-space:nowrap;text-align:right">
+            @if (context.Status == ProfileRequestStatus.Pending && Session.Has(P.Students.Edit))
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="() => Decide(context, true)" Disabled="Busy">Approve</MudButton>
+                <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => Decide(context, false)" Disabled="Busy">Refuse</MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>No requests.</MudText></NoRecordsContent>
+</MudTable>
+
+@code {
+    private ProfileRequestStatus? status = ProfileRequestStatus.Pending;
+    private List<ProfileRequestView> items = [];
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task StatusChanged(ProfileRequestStatus? s) { status = s; await Load(); }
+
+    private async Task Load() =>
+        await Run(async () => items = await Api.GetAsync<List<ProfileRequestView>>(ApiClient.Query("api/students/profile-requests", ("status", status))));
+
+    private async Task Decide(ProfileRequestView r, bool approve)
+    {
+        string? note = null;
+        if (!approve)
+        {
+            var parameters = new DialogParameters<ReasonDialog>
+            {
+                { x => x.Hint, "The guardian sees this reason in the portal." }, { x => x.Label, "Reason for refusing" }, { x => x.ActionText, "Refuse" }
+            };
+            var dialog = await Dialogs.ShowAsync<ReasonDialog>("Refuse request", parameters);
+            if (await dialog.Result is not { Canceled: false, Data: string text }) return;
+            note = text;
+        }
+        if (await Run(() => Api.PostAsync<ProfileRequestView>($"api/students/profile-requests/{r.Id}/decide", new ProfileDecision(approve, note)),
+                approve ? "Approved; the record is updated." : "Request refused."))
+            await Load();
+    }
+}
