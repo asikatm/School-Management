@@ -1,0 +1,96 @@
+@page "/transport/students"
+@inherits AppPage
+
+<PageTitle>Student transport</PageTitle>
+
+<div class="d-flex align-center mb-1">
+    <MudText Typo="Typo.h4">Student transport</MudText>
+    <MudSpacer />
+    @if (CanManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="Assign">Assign student</MudButton>
+    }
+</div>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    Who rides which route and from which stop. Seats are checked against the bus; a mid-year change keeps the history and splits the month's fee by days.
+</MudText>
+
+<div class="d-flex flex-wrap gap-2 align-center mb-3">
+    <MudSelect T="Guid?" Value="routeId" ValueChanged="RouteFilter" ToStringFunc="@(id => routes.FirstOrDefault(r => r.Id == id) is { } r ? $"{r.Code} · {r.Name}" : "")" Label="Route" Variant="Variant.Outlined" Dense="true" Clearable="true" Style="max-width:320px">
+        @foreach (var r in routes) { <MudSelectItem T="Guid?" Value="r.Id">@r.Code · @r.Name (@r.Students@(r.Capacity is null ? "" : $"/{r.Capacity}"))</MudSelectItem> }
+    </MudSelect>
+    <MudSwitch T="bool" Value="activeOnly" ValueChanged="ActiveFilter" Color="Color.Primary" Label="Current only" />
+    <MudTextField @bind-Value="search" Placeholder="Filter by name / admission no" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:280px" />
+    <MudSpacer />
+    <MudText Typo="Typo.body2">@Shown().Count() students</MudText>
+</div>
+
+@if (Selected() is { } route)
+{
+    <div class="d-flex flex-wrap gap-1 mb-3">
+        @foreach (var s in route.Stops.OrderBy(s => s.Sequence))
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@s.Sequence. @s.Name · @s.Students</MudChip>
+        }
+    </div>
+}
+
+<MudTable T="TransportAssignmentView" Items="Shown()" Dense="true" Hover="true" Elevation="1" Loading="Busy">
+    <HeaderContent>
+        <MudTh>Student</MudTh><MudTh>Class</MudTh><MudTh>Route</MudTh><MudTh>Stop</MudTh><MudTh>Times</MudTh><MudTh>From – to</MudTh><MudTh>Fee</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd><MudLink Href="@($"students/{context.StudentId}")"><b>@context.StudentName</b></MudLink><br /><small>@context.AdmissionNo</small></MudTd>
+        <MudTd>@context.ClassName</MudTd>
+        <MudTd>@context.RouteName</MudTd>
+        <MudTd>@context.StopName</MudTd>
+        <MudTd><small>@context.PickupTime.ToString("hh:mm tt") / @context.DropTime.ToString("hh:mm tt")</small></MudTd>
+        <MudTd><small>@Format.Date(context.FromDate) – @(context.ToDate is null ? "…" : Format.Date(context.ToDate))</small></MudTd>
+        <MudTd>@Format.Money(context.MonthlyFee)</MudTd>
+        <MudTd Style="white-space:nowrap;text-align:right">
+            @if (CanManage && context.Active)
+            {
+                <MudButton Size="Size.Small" OnClick="@(() => Open(context, Change))">Change</MudButton>
+                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => Open(context, End))">End</MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>No students on transport.</MudText></NoRecordsContent>
+</MudTable>
+
+@code {
+    private const string Change = "change", End = "end";
+    private List<BusRouteView> routes = [];
+    private List<TransportAssignmentView> items = [];
+    private Guid? routeId;
+    private bool activeOnly = true;
+    private string? search;
+
+    private bool CanManage => Session.Has(P.Transport.Manage);
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private BusRouteView? Selected() => routes.FirstOrDefault(r => r.Id == routeId);
+
+    private IEnumerable<TransportAssignmentView> Shown() => string.IsNullOrWhiteSpace(search) ? items
+        : items.Where(a => a.StudentName.Contains(search, StringComparison.OrdinalIgnoreCase) || a.AdmissionNo.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    private async Task RouteFilter(Guid? id) { routeId = id; await Load(); }
+    private async Task ActiveFilter(bool v) { activeOnly = v; await Load(); }
+
+    private async Task Load() => await Run(async () =>
+    {
+        routes = await Api.GetAsync<List<BusRouteView>>("api/transport/routes");
+        items = await Api.GetAsync<List<TransportAssignmentView>>(ApiClient.Query("api/transport/assignments", ("routeId", routeId), ("activeOnly", activeOnly)));
+    });
+
+    private async Task Assign() => await Open(null, "assign");
+
+    private async Task Open(TransportAssignmentView? current, string mode)
+    {
+        var dialog = await Dialogs.ShowAsync<AssignDialog>(mode switch { End => "End transport", Change => "Change route or stop", _ => "Assign to a route" },
+            new DialogParameters<AssignDialog> { { x => x.Mode, mode }, { x => x.Current, current }, { x => x.Routes, routes } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false }) await Load();
+    }
+}

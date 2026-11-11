@@ -1,0 +1,65 @@
+@page "/transport/charges"
+@inherits AppPage
+
+<PageTitle>Transport charges</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-1">Transport charges</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    What each student owes for transport in a month: the full monthly fee, or a share by calendar days when the service started, changed or ended mid-month.
+    The fees module bills from this list once it is installed.
+</MudText>
+
+<div class="d-flex flex-wrap gap-2 align-center mb-3">
+    <MudSelect T="int" Value="month" ValueChanged="MonthChanged" Label="Month" Variant="Variant.Outlined" Dense="true" Style="max-width:160px">
+        @for (var m = 1; m <= 12; m++) { var mm = m; <MudSelectItem T="int" Value="mm">@(new DateTime(2000, mm, 1).ToString("MMMM"))</MudSelectItem> }
+    </MudSelect>
+    <MudNumericField T="int" Value="year" ValueChanged="YearChanged" Label="Year" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:110px" />
+    <MudSelect T="Guid?" Value="routeId" ValueChanged="RouteChanged" ToStringFunc="@(id => routes.FirstOrDefault(r => r.Id == id) is { } r ? $"{r.Code} · {r.Name}" : "")" Label="Route" Variant="Variant.Outlined" Dense="true" Clearable="true" Style="max-width:280px">
+        @foreach (var r in routes) { <MudSelectItem T="Guid?" Value="r.Id">@r.Code · @r.Name</MudSelectItem> }
+    </MudSelect>
+    <MudSpacer />
+    @if (report is not null)
+    {
+        <MudText Typo="Typo.h6">@report.Rows.Select(r => r.StudentId).Distinct().Count() students · @Format.Money(report.Total)</MudText>
+    }
+</div>
+
+<MudTable T="ChargeRow" Items="report?.Rows ?? []" Dense="true" Hover="true" Elevation="1" Loading="Busy" GroupBy="group" GroupHeaderStyle="background:var(--mud-palette-background-gray)">
+    <HeaderContent>
+        <MudTh>Student</MudTh><MudTh>Class</MudTh><MudTh>Stop</MudTh><MudTh>Service</MudTh><MudTh>Days</MudTh><MudTh>Monthly</MudTh><MudTh>Amount</MudTh>
+    </HeaderContent>
+    <GroupHeaderTemplate>
+        <MudTh colspan="7"><b>@context.Key</b> · @context.Items.Count() rows · @Format.Money(context.Items.Sum(i => i.Amount))</MudTh>
+    </GroupHeaderTemplate>
+    <RowTemplate>
+        <MudTd><b>@context.StudentName</b> <small>@context.AdmissionNo</small></MudTd>
+        <MudTd>@context.ClassName</MudTd>
+        <MudTd>@context.Stop</MudTd>
+        <MudTd><small>@Format.Date(context.From) – @(context.To is null ? "…" : Format.Date(context.To))</small></MudTd>
+        <MudTd>@context.Days</MudTd>
+        <MudTd>@Format.Money(context.MonthlyFee)</MudTd>
+        <MudTd><b>@Format.Money(context.Amount)</b></MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>No transport charges for this month.</MudText></NoRecordsContent>
+</MudTable>
+
+@code {
+    private int year = DateTime.Today.Year, month = DateTime.Today.Month;
+    private Guid? routeId;
+    private List<BusRouteView> routes = [];
+    private ChargesReport? report;
+    private readonly TableGroupDefinition<ChargeRow> group = new() { GroupName = "Route", Selector = r => r.Route };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Run(async () => routes = await Api.GetAsync<List<BusRouteView>>("api/transport/routes"));
+        await Load();
+    }
+
+    private async Task MonthChanged(int m) { month = m; await Load(); }
+    private async Task YearChanged(int y) { year = y; await Load(); }
+    private async Task RouteChanged(Guid? r) { routeId = r; await Load(); }
+
+    private async Task Load() =>
+        await Run(async () => report = await Api.GetAsync<ChargesReport>(ApiClient.Query("api/transport/assignments/charges", ("year", year), ("month", month), ("routeId", routeId))));
+}

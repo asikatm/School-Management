@@ -41,6 +41,7 @@ public sealed class FamilyPortalController(
     ClassRoster roster,
     NoticeService notices,
     Students.Services.ProfileRequestService profiles,
+    SchoolManagement.Api.Modules.Transport.TrackingService tracking,
     IFileStorage storage,
     ICurrentUser currentUser) : ControllerBase
 {
@@ -106,6 +107,11 @@ public sealed class FamilyPortalController(
         await portal.EnsureAsync(studentId, ct);
         return await RoutineAsync(studentId, ct);
     }
+
+    // ---- school bus (TRN-04/05)
+
+    [HttpGet("{studentId:guid}/transport")]
+    public Task<SchoolManagement.Api.Modules.Transport.StudentTransport> Bus(Guid studentId, CancellationToken ct) => tracking.ForStudentAsync(studentId, ct);
 
     // ---- result trends (PRT-04)
 

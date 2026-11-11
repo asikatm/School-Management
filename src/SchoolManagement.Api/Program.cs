@@ -74,7 +74,7 @@ builder.Services.AddScoped<IdCardService>();
 builder.Services.AddScoped<StudentImportService>();
 builder.Services.AddScoped<IApprovalHandler, WithdrawalApprovalHandler>();
 builder.Services.AddScoped<IClearanceCheck, AdmissionDuesClearance>();
-foreach (var area in new[] { "Tuition & other fees (FEE)", "Library (LIB)", "Transport (TRN)", "Store / uniform (INV)" })
+foreach (var area in new[] { "Tuition & other fees (FEE)", "Library (LIB)", "Store / uniform (INV)" })
     builder.Services.AddScoped<IClearanceCheck>(_ => new PendingModuleClearance(area));
 
 builder.Services.AddScoped<SchoolManagement.Api.Modules.Academics.AcademicLookups>();
@@ -102,6 +102,13 @@ builder.Services.AddScoped<GradebookService>();
 builder.Services.AddSingleton<IScheduledJob, HomeworkReminderJob>();
 
 builder.Services.AddScoped<AttendanceHistory>();
+builder.Services.AddScoped<SchoolManagement.Api.Modules.Transport.TransportService>();
+builder.Services.AddScoped<SchoolManagement.Api.Modules.Transport.TransportAssignmentService>();
+builder.Services.AddScoped<SchoolManagement.Api.Modules.Transport.TrackingService>();
+builder.Services.AddScoped<SchoolManagement.Api.Modules.Transport.ScanService>();
+builder.Services.AddScoped<IClearanceCheck, SchoolManagement.Api.Modules.Transport.TransportClearance>();
+builder.Services.AddSingleton<IScheduledJob, SchoolManagement.Api.Modules.Transport.TransportDocumentJob>();
+builder.Services.AddSingleton<IScheduledJob, SchoolManagement.Api.Modules.Transport.GpsCleanupJob>();
 builder.Services.AddScoped<ProfileRequestService>();
 builder.Services.AddScoped<SchoolManagement.Api.Modules.Communication.NoticeService>();
 builder.Services.AddScoped<Grading>();
@@ -166,7 +173,8 @@ app.Use(async (ctx, next) =>
         // Blazor WebAssembly UI (SchoolManagement.Web): needs wasm-unsafe-eval, MudBlazor inline styles and Google Fonts.
         h["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
                                        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; " +
-                                       "img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'";
+                                       // OpenStreetMap tiles for the live bus map (TRN-04).
+                                       "img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'";
     await next();
 });
 

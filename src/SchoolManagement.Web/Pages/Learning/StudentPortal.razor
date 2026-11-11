@@ -346,6 +346,13 @@ else
                     }
                 }
             </MudTabPanel>
+
+            <MudTabPanel Text="Bus" Icon="@Icons.Material.Filled.DirectionsBus">
+                @if (activeTab == BusTab)
+                {
+                    <SchoolManagement.Web.Pages.Transport.BusTracker @key="current!.StudentId" StudentId="current!.StudentId" Name="@current.Name" />
+                }
+            </MudTabPanel>
         </MudTabs>
     }
 }
@@ -395,6 +402,7 @@ else
     [SupplyParameterFromQuery(Name = "tab")] public string? TabQuery { get; set; }
 
     private const int ProfileTab = 7;
+    private const int BusTab = 8;
 
     private string Base => $"api/portal/students/{current!.StudentId}";
 
@@ -424,6 +432,7 @@ else
         if (students.Count == 0) return;
         await Select((students.FirstOrDefault(s => s.StudentId == ChildQuery) ?? students.FirstOrDefault(s => s.IsSelf) ?? students[0]).StudentId);
         if (TabQuery == "profile") await TabChanged(ProfileTab);
+        else if (TabQuery == "bus") await TabChanged(BusTab);
     }
 
     private async Task Select(Guid? id)

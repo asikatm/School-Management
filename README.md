@@ -197,12 +197,28 @@ expiry and an attachment. Students see student notices and guardians parent noti
 tells the audience in-app; urgent notices also go to primary guardians by SMS. Posting needs `notices.manage` (Vice-Principal, Head of
 Section, Exam Officer, Principal).
 
+### Section 4.13 TRN — transport
+
+| ID | Where | What it does |
+|---|---|---|
+| TRN-01 | Transport → Vehicles, Routes & stops (`api/transport/vehicles`, `/routes`) | Fleet with fitness, insurance, tax token, route permit and driver-licence dates (managers are warned before expiry, every 12 h); crew and GPS tracker id. Routes with a bus, a monthly fee and ordered stops with pick-up/drop times, a stop fee (zone pricing) and a map position placed by clicking the map. |
+| TRN-02 | Transport → Student transport (`api/transport/assignments`) | Assign a student to a route and stop. Seats are checked against the bus across all its routes. A mid-year change keeps the history; ending the service clears the withdrawal check. |
+| TRN-03 | Transport → Transport charges (`/assignments/charges`) | The month's charge per student, prorated by calendar days on a start, change or end. A route change shows how the month splits. FEE bills from this list once installed. |
+| TRN-04 | Transport → Live bus map (`api/transport/live`) | **Real-time map (Leaflet + OpenStreetMap)** showing every bus's position, heading, speed, next stop and ETA, the last 90 minutes of trail, stops passed, riders on board and the day's alerts. It refreshes every 5 s. Positions come from a GPS tracker (`POST api/transport/gps` with the `X-Device-Key` header = setting `Transport:GpsDeviceKey`) or from **Driver mode** (`/transport/driver`): the driver's phone sends its location every 10 s with the screen kept awake. Reaching a stop tells the guardians at the next stop "bus is about N min away". Speeding (`Transport:SpeedLimitKmh`, 60) and leaving the route (`Transport:OffRouteMetres`, 700) alert the transport managers. |
+| TRN-05 | Transport → Boarding scans (`api/transport/scans`) | RFID card, ID-card QR or admission number when a child gets on or off. The guardian is told at once in-app, and by SMS when `Transport:ScanSms` is on. A second tap within 2 minutes is ignored. The run report lists who has not boarded (with "absent today"), who is still on the bus, and who is on the wrong bus. |
+| TRN-06 | Vehicles → pick a vehicle | Fuel log with km/L from odometer readings; services and repairs with cost, downtime and next due date or km; a yearly summary. |
+
+Families see their child's bus in the student portal's **Bus** tab (`api/portal/students/{id}/transport`): route and stop, crew phone numbers, the bus on the map with the ETA to their stop, and today's scans. It refreshes every 10 s.
+Roles: Transport In-charge has `transport.view`, `transport.manage` and `transport.operate`. Give a driver or helper account `transport.operate` only, for driver mode and scans.
+Map tiles are loaded from tile.openstreetmap.org (allowed in the CSP). Driver mode needs the site on https (or localhost) for the phone's location. GPS history is kept for 60 days.
+
 Phase 2/3 items in these sections (CORE-11 2FA/SSO, CORE-12 privacy tooling, ADM-09/10, SIS-07/09/10) are not built yet.
 
 ## Integration points left for later releases
 
 - **FEE (release 2):** online gateway (bKash/Nagad/SSLCommerz), fee plans on enrolment, fee carry-forward on roll-over, ledger posting. Admission invoices and the ID-card reissue fee are recorded now and are ready to be picked up.
-- **LIB / TRN / INV:** each registers an `IClearanceCheck` for withdrawal; placeholders report "not installed" today.
+- **LIB / INV:** each registers an `IClearanceCheck` for withdrawal; placeholders report "not installed" today (TRN has its own check now).
+- **TRN → FEE:** the monthly transport charges (`api/transport/assignments/charges`) are ready for FEE to invoice.
 - **EXM → SIS:** `ExamResultPromotionRule` suggests conditional/repeat from the year's final exam in the promotion review. Attendance thresholds flag exam eligibility on admit cards; an attendance `IPromotionRule` can follow the same pattern.
 - **Devices:** biometric / RFID readers post punches to `POST api/staff-attendance/device` (user name + UTC time); a student gate feed can follow the same pattern.
 - **DOC:** offer letters, admit cards, ID cards and TCs are rendered as printable HTML; the template designer and PDF output come with DOC-01.

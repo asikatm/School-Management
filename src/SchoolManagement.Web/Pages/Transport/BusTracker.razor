@@ -1,0 +1,164 @@
+@inherits AppPage
+@implements IAsyncDisposable
+@using SchoolManagement.Domain.Transport
+@inject IJSRuntime JS
+
+@* TRN-04 for families: where the child's bus is now, how far from their stop, and today's boarding scans. Refreshes every 10 seconds. *@
+
+@if (data is { Assignment: null })
+{
+    <MudAlert Severity="Severity.Info">@Name does not use school transport.</MudAlert>
+}
+else if (data is not null)
+{
+    var a = data.Assignment!;
+    var live = data.Live;
+    <MudGrid Spacing="2" Class="mb-2">
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-3" Elevation="1" Style="height:100%">
+                <MudText Typo="Typo.caption">Bus</MudText>
+                <MudText Typo="Typo.h6"><b>@(data.VehicleName ?? "Not set")</b> <small>@data.RegistrationNo</small></MudText>
+                <MudText Typo="Typo.body2">@a.RouteName · stop <b>@a.StopName</b></MudText>
+                <MudText Typo="Typo.caption">Pick-up @a.PickupTime.ToString("hh:mm tt") · drop @a.DropTime.ToString("hh:mm tt")</MudText>
+                @if (data.DriverName is not null)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-1">Driver: @data.DriverName <MudLink Href="@($"tel:{data.DriverPhone}")">@data.DriverPhone</MudLink></MudText>
+                }
+                @if (data.HelperName is not null)
+                {
+                    <MudText Typo="Typo.body2">Helper: @data.HelperName <MudLink Href="@($"tel:{data.HelperPhone}")">@data.HelperPhone</MudLink></MudText>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-3" Elevation="1" Style="height:100%">
+                <MudText Typo="Typo.caption">Right now</MudText>
+                @if (live is null)
+                {
+                    <MudText Typo="Typo.h6">—</MudText>
+                }
+                else if (!live.Online)
+                {
+                    <MudText Typo="Typo.h6" Color="Color.Secondary">Bus not running</MudText>
+                    <MudText Typo="Typo.caption">@(live.LastPingUtc is null ? "No position yet" : $"Last seen {Format.DateTime(live.LastPingUtc)}")</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.h6" Color="Color.Success"><b>On the way</b> @(live.SpeedKmh is null ? "" : $"· {live.SpeedKmh:0} km/h")</MudText>
+                    @if (MyStopPassed(live))
+                    {
+                        <MudText Typo="Typo.body2">The bus has passed @a.StopName on this run.</MudText>
+                    }
+                    else if (data.EtaToMyStopMinutes is { } eta)
+                    {
+                        <MudText Typo="Typo.h4" Color="Color.Primary"><b>~@eta min</b></MudText>
+                        <MudText Typo="Typo.caption">to @a.StopName · next stop @live.NextStop</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">Next stop: @(live.NextStop ?? "—")</MudText>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-3" Elevation="1" Style="height:100%">
+                <MudText Typo="Typo.caption">Today</MudText>
+                @if (data.TodayScans.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">No card scans yet today.</MudText>
+                }
+                @foreach (var s in data.TodayScans.OrderBy(s => s.AtUtc))
+                {
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@(s.Type == ScanType.Board ? Icons.Material.Filled.Login : Icons.Material.Filled.Logout)" Size="Size.Small" Color="@(s.Type == ScanType.Board ? Color.Success : Color.Info)" />
+                        <MudText Typo="Typo.body2">@Format.Time(s.AtUtc) — @(s.Type == ScanType.Board ? "got on" : "got off") @s.Vehicle</MudText>
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+<MudPaper Elevation="1" Class="pa-0" Style="@($"overflow:hidden;{(data?.Assignment is null ? "display:none" : "")}")">
+    <div id="@MapId" class="sm-map small"></div>
+</MudPaper>
+@if (data?.Assignment is not null)
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">Updated @(data.Live is null ? "—" : Format.Time(DateTime.UtcNow)) · refreshes every @RefreshSeconds seconds. Red circle = your stop.</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid StudentId { get; set; }
+    [Parameter] public string Name { get; set; } = "This student";
+
+    private const int RefreshSeconds = 10;
+    private readonly string MapId = "sm-bus-" + Guid.NewGuid().ToString("N")[..8];
+    private StudentTransport? data;
+    private bool mapReady;
+    private PeriodicTimer? timer;
+    private readonly CancellationTokenSource cts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load(true);
+        _ = Loop();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            mapReady = await JS.InvokeAsync<bool>("smMap.create", MapId);
+            await Draw();
+        }
+    }
+
+    private bool MyStopPassed(LiveVehicle live) => live.Stops.Any(s => s.StopId == data!.Assignment!.StopId && s.Passed);
+
+    private async Task Loop()
+    {
+        timer = new PeriodicTimer(TimeSpan.FromSeconds(RefreshSeconds));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cts.Token))
+            {
+                await Load(false);
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task Load(bool showErrors)
+    {
+        try
+        {
+            data = await Api.GetAsync<StudentTransport>($"api/portal/students/{StudentId}/transport");
+            await Draw();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            if (showErrors) Snackbar.Add(ex is ApiException a ? a.Describe() : "The server could not be reached.", Severity.Error);
+        }
+    }
+
+    private async Task Draw()
+    {
+        if (!mapReady || data?.Assignment is not { } a || cts.IsCancellationRequested) return;
+        var stop = data.Live?.Stops.FirstOrDefault(s => s.StopId == a.StopId);
+        await JS.InvokeVoidAsync("smMap.update", MapId, new
+        {
+            vehicles = data.Live is null ? Array.Empty<object>() : new[] { MapData.Vehicle(data.Live, true) },
+            myStop = stop?.Latitude is null ? null : new { name = stop.Name, lat = stop.Latitude, lng = stop.Longitude, label = "Your stop" }
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        cts.Cancel();
+        timer?.Dispose();
+        try { await JS.InvokeVoidAsync("smMap.dispose", MapId); } catch (JSDisconnectedException) { }
+        cts.Dispose();
+    }
+}

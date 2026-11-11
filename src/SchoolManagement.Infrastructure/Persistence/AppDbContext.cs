@@ -16,6 +16,7 @@ using SchoolManagement.Domain.Identity;
 using SchoolManagement.Domain.Learning;
 using SchoolManagement.Domain.Notifications;
 using SchoolManagement.Domain.Students;
+using SchoolManagement.Domain.Transport;
 using SchoolManagement.Infrastructure.Common;
 using SchoolManagement.Infrastructure.Security;
 
@@ -172,6 +173,17 @@ public abstract class AppDbContext : DbContext
 
     // COM
     public DbSet<Notice> Notices => Set<Notice>();
+
+    // TRN
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<TransportRoute> TransportRoutes => Set<TransportRoute>();
+    public DbSet<RouteStop> RouteStops => Set<RouteStop>();
+    public DbSet<TransportAssignment> TransportAssignments => Set<TransportAssignment>();
+    public DbSet<GpsPing> GpsPings => Set<GpsPing>();
+    public DbSet<TransportAlert> TransportAlerts => Set<TransportAlert>();
+    public DbSet<BoardingScan> BoardingScans => Set<BoardingScan>();
+    public DbSet<FuelLog> FuelLogs => Set<FuelLog>();
+    public DbSet<MaintenanceLog> MaintenanceLogs => Set<MaintenanceLog>();
 
     // EXM
     public DbSet<Exam> Exams => Set<Exam>();

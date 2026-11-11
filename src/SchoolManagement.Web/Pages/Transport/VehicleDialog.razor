@@ -1,0 +1,81 @@
+@inherits AppPage
+@using SchoolManagement.Domain.Transport
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Guid" @bind-Value="campusId" ToStringFunc="@(id => Campuses.FirstOrDefault(c => c.Id == id)?.Name ?? "")" Label="Campus" Variant="Variant.Outlined" Dense="true">
+                    @foreach (var c in Campuses) { <MudSelectItem T="Guid" Value="c.Id">@c.Name</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="4"><MudTextField @bind-Value="name" Label="Name (e.g. Bus 3)" Variant="Variant.Outlined" Margin="Margin.Dense" Error="HasError(nameof(name))" ErrorText="@ErrorFor(nameof(name))" /></MudItem>
+            <MudItem xs="6" sm="4"><MudTextField @bind-Value="reg" Label="Registration no" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Dhaka Metro-Ba 11-2233" Error="HasError(nameof(VehicleRequest.RegistrationNo))" ErrorText="@ErrorFor(nameof(VehicleRequest.RegistrationNo))" /></MudItem>
+            <MudItem xs="6" sm="4">
+                <MudSelect T="VehicleType" @bind-Value="type" Label="Type" Variant="Variant.Outlined" Dense="true">
+                    @foreach (var t in Enum.GetValues<VehicleType>()) { <MudSelectItem T="VehicleType" Value="t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="capacity" Label="Seats" Min="1" Max="120" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="4"><MudTextField @bind-Value="model" Label="Make / model" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+
+            <MudItem xs="12"><MudText Typo="Typo.subtitle2">Papers (managers are warned before they expire)</MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="fitness" Label="Fitness" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" DateFormat="dd/MM/yyyy" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="insurance" Label="Insurance" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" DateFormat="dd/MM/yyyy" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="taxToken" Label="Tax token" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" DateFormat="dd/MM/yyyy" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="permit" Label="Route permit" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" DateFormat="dd/MM/yyyy" /></MudItem>
+
+            <MudItem xs="12"><MudText Typo="Typo.subtitle2">Crew</MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="driverName" Label="Driver" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="driverPhone" Label="Driver phone" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="licenceNo" Label="Licence no" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="licenceExpiry" Label="Licence expiry" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" DateFormat="dd/MM/yyyy" /></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="helperName" Label="Helper" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="helperPhone" Label="Helper phone" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="gps" Label="GPS tracker id (IMEI) — leave empty for driver mode" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="9"><MudTextField @bind-Value="notes" Label="Notes" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="3" Class="d-flex align-center"><MudSwitch T="bool" @bind-Value="active" Color="Color.Primary" Label="In service" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="Busy">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public VehicleView? Vehicle { get; set; }
+    [Parameter] public IReadOnlyList<AdminCampusOption> Campuses { get; set; } = [];
+
+    private Guid campusId;
+    private string? name, reg, model, driverName, driverPhone, licenceNo, helperName, helperPhone, gps, notes;
+    private VehicleType type;
+    private int capacity = 40;
+    private DateTime? fitness, insurance, taxToken, permit, licenceExpiry;
+    private bool active = true;
+
+    protected override void OnInitialized()
+    {
+        campusId = Vehicle?.CampusId ?? Campuses.FirstOrDefault()?.Id ?? Guid.Empty;
+        if (Vehicle is not { } v) return;
+        (name, reg, type, capacity, model) = (v.Name, v.RegistrationNo, v.Type, v.Capacity, v.Model);
+        (fitness, insurance, taxToken, permit) = (D(v.FitnessExpiry), D(v.InsuranceExpiry), D(v.TaxTokenExpiry), D(v.RoutePermitExpiry));
+        (driverName, driverPhone, licenceNo, licenceExpiry) = (v.DriverName, v.DriverPhone, v.DriverLicenseNo, D(v.DriverLicenseExpiry));
+        (helperName, helperPhone, gps, notes, active) = (v.HelperName, v.HelperPhone, v.GpsDeviceId, v.Notes, v.IsActive);
+    }
+
+    private static DateTime? D(DateOnly? d) => d?.ToDateTime(TimeOnly.MinValue);
+    private static DateOnly? O(DateTime? d) => d is null ? null : DateOnly.FromDateTime(d.Value);
+
+    private async Task Save()
+    {
+        var request = new VehicleRequest(campusId, reg ?? "", name ?? "", type, capacity, model, O(fitness), O(insurance), O(taxToken), O(permit),
+            driverName, driverPhone, licenceNo, O(licenceExpiry), helperName, helperPhone, string.IsNullOrWhiteSpace(gps) ? null : gps.Trim(), active, notes);
+        VehicleView? saved = null;
+        if (await Run(async () => saved = Vehicle is null
+                ? await Api.PostAsync<VehicleView>("api/transport/vehicles", request)
+                : await Api.PutAsync<VehicleView>($"api/transport/vehicles/{Vehicle.Id}", request), "Vehicle saved."))
+            MudDialog.Close(DialogResult.Ok(saved));
+    }
+}

@@ -1,0 +1,171 @@
+@page "/transport/scans"
+@inherits AppPage
+@using SchoolManagement.Domain.Transport
+@inject IJSRuntime JS
+
+<PageTitle>Boarding scans</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-1">Boarding scans</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    The helper taps each child's RFID card or scans the QR on the ID card when they get on and off. Guardians get a notice at once;
+    the run's exceptions — not boarded, still on the bus, wrong bus — are listed below.
+</MudText>
+
+@if (CanOperate)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Guid?" @bind-Value="vehicleId" ToStringFunc="@(id => crew.FirstOrDefault(v => v.Id == id)?.Name ?? "")" Label="Bus" Variant="Variant.Outlined" Dense="true">
+                    @foreach (var v in crew) { <MudSelectItem T="Guid?" Value="v.Id">@v.Name (@v.RegistrationNo)</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3" Class="d-flex align-center">
+                <MudToggleGroup T="ScanType" @bind-Value="type" Color="Color.Primary" SelectedClass="mud-theme-primary">
+                    <MudToggleItem Value="ScanType.Board">Getting on</MudToggleItem>
+                    <MudToggleItem Value="ScanType.Alight">Getting off</MudToggleItem>
+                </MudToggleGroup>
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudTextField @ref="input" @bind-Value="code" Label="Card / QR / admission no" HelperText="Tap or scan; typed numbers go with Enter" Variant="Variant.Outlined"
+                              Class="sm-scan-input" OnKeyDown="Key" Immediate="true" Disabled="@(vehicleId is null)" AutoFocus="true"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.QrCodeScanner" OnAdornmentClick="Scan" />
+            </MudItem>
+        </MudGrid>
+        @foreach (var r in recent.Take(6))
+        {
+            <MudAlert Severity="@(r.Error ? Severity.Error : r.Wrong ? Severity.Warning : r.Duplicate ? Severity.Info : Severity.Success)" Dense="true" Class="mt-2">
+                @r.At.ToString("hh:mm:ss tt") · @r.Text
+            </MudAlert>
+        }
+    </MudPaper>
+}
+
+@if (CanView)
+{
+    <div class="d-flex flex-wrap gap-2 align-center mb-2">
+        <MudText Typo="Typo.h6">Run report</MudText>
+        <MudSpacer />
+        <MudDatePicker Date="day" DateChanged="DayChanged" Label="Date" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" Style="max-width:160px" />
+        <MudSelect T="TripLeg" Value="leg" ValueChanged="LegChanged" Label="Run" Variant="Variant.Outlined" Dense="true" Style="max-width:150px">
+            <MudSelectItem T="TripLeg" Value="TripLeg.Morning">Morning</MudSelectItem>
+            <MudSelectItem T="TripLeg" Value="TripLeg.Afternoon">Afternoon</MudSelectItem>
+        </MudSelect>
+        <MudSelect T="Guid?" Value="reportVehicle" ValueChanged="VehicleFilter" ToStringFunc="@(id => crew.FirstOrDefault(v => v.Id == id)?.Name ?? "")" Label="Bus" Variant="Variant.Outlined" Dense="true" Clearable="true" Style="max-width:220px">
+            @foreach (var v in crew) { <MudSelectItem T="Guid?" Value="v.Id">@v.Name</MudSelectItem> }
+        </MudSelect>
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadDay" />
+    </div>
+    @if (report is not null)
+    {
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="4"><MudPaper Class="pa-3" Elevation="1"><MudText Typo="Typo.caption">Expected</MudText><MudText Typo="Typo.h5">@report.Expected</MudText></MudPaper></MudItem>
+            <MudItem xs="4"><MudPaper Class="pa-3" Elevation="1"><MudText Typo="Typo.caption">Boarded</MudText><MudText Typo="Typo.h5" Color="Color.Success">@report.Boarded</MudText></MudPaper></MudItem>
+            <MudItem xs="4"><MudPaper Class="pa-3" Elevation="1"><MudText Typo="Typo.caption">Exceptions</MudText><MudText Typo="Typo.h5" Color="@(report.Exceptions.Count > 0 ? Color.Error : Color.Default)">@report.Exceptions.Count</MudText></MudPaper></MudItem>
+        </MudGrid>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.subtitle1" Class="mb-1">Exceptions</MudText>
+                <MudSimpleTable Dense="true" Elevation="1">
+                    <thead><tr><th>Student</th><th>Stop</th><th>Problem</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in report.Exceptions)
+                        {
+                            <tr>
+                                <td><b>@e.StudentName</b> <small>@e.AdmissionNo</small></td>
+                                <td>@e.Stop</td>
+                                <td>
+                                    <MudChip T="string" Size="Size.Small" Color="@(e.AbsentToday ? Color.Default : e.Problem.StartsWith("On the wrong") ? Color.Error : Color.Warning)">@e.Problem</MudChip>
+                                    @if (e.AbsentToday) { <small> absent / on leave today</small> }
+                                </td>
+                            </tr>
+                        }
+                        @if (report.Exceptions.Count == 0) { <tr><td colspan="3">Nothing to follow up.</td></tr> }
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.subtitle1" Class="mb-1">Scans (@report.Scans.Count)</MudText>
+                <MudSimpleTable Dense="true" Elevation="1">
+                    <thead><tr><th>Time</th><th>Student</th><th></th><th>Bus</th><th>By</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in report.Scans)
+                        {
+                            <tr>
+                                <td>@Format.Time(s.AtUtc)</td>
+                                <td>@s.StudentName <small>@s.AdmissionNo</small></td>
+                                <td><MudChip T="string" Size="Size.Small" Color="@(s.Type == ScanType.Board ? Color.Success : Color.Info)">@(s.Type == ScanType.Board ? "On" : "Off")</MudChip></td>
+                                <td>@s.Vehicle @if (s.WrongVehicle) { <MudChip T="string" Size="Size.Small" Color="Color.Error">wrong bus</MudChip> }</td>
+                                <td><small>@s.Method</small></td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+        </MudGrid>
+    }
+}
+
+@code {
+    private sealed record Line(DateTime At, string Text, bool Error, bool Wrong, bool Duplicate);
+
+    private List<CrewVehicle> crew = [];
+    private Guid? vehicleId, reportVehicle;
+    private ScanType type = DateTime.Now.Hour < 12 ? ScanType.Board : ScanType.Alight;
+    private string? code;
+    private MudTextField<string>? input;
+    private readonly List<Line> recent = [];
+    private DateTime? day = DateTime.Today;
+    private TripLeg leg = DateTime.Now.Hour < 12 ? TripLeg.Morning : TripLeg.Afternoon;
+    private ScanDay? report;
+
+    private bool CanOperate => Session.Has(P.Transport.Operate);
+    private bool CanView => Session.Has(P.Transport.View);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (CanOperate)
+            await Run(async () => crew = await Api.GetAsync<List<CrewVehicle>>("api/transport/crew/vehicles"));
+        else if (CanView)
+            await Run(async () => crew = (await Api.GetAsync<List<VehicleView>>("api/transport/vehicles")).Select(v => new CrewVehicle(v.Id, v.Name, v.RegistrationNo, v.CampusId, null)).ToList());
+        if (crew.Count == 1) vehicleId = crew[0].Id;
+        await LoadDay();
+    }
+
+    private async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Scan();
+    }
+
+    private async Task Scan()
+    {
+        var text = code?.Trim();
+        if (string.IsNullOrEmpty(text) || vehicleId is null) return;
+        code = null;
+        try
+        {
+            var r = await Api.PostAsync<ScanResult>("api/transport/scans", new ScanRequest(vehicleId.Value, text, type, null, null));
+            recent.Insert(0, new Line(DateTime.Now, r.Message, false, r.Scan.WrongVehicle, r.Duplicate));
+            if (!r.Duplicate) await LoadDay();
+        }
+        catch (ApiException ex)
+        {
+            recent.Insert(0, new Line(DateTime.Now, ex.Describe(), true, false, false));
+        }
+        if (input is not null) await input.FocusAsync();
+    }
+
+    private async Task DayChanged(DateTime? d) { day = d; await LoadDay(); }
+    private async Task LegChanged(TripLeg l) { leg = l; await LoadDay(); }
+    private async Task VehicleFilter(Guid? v) { reportVehicle = v; await LoadDay(); }
+
+    private async Task LoadDay()
+    {
+        if (!CanView || day is null) return;
+        try
+        {
+            report = await Api.GetAsync<ScanDay>(ApiClient.Query("api/transport/scans", ("date", DateOnly.FromDateTime(day.Value)), ("leg", leg), ("vehicleId", reportVehicle)));
+        }
+        catch (ApiException ex) { Snackbar.Add(ex.Describe(), Severity.Error); }
+    }
+}

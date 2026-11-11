@@ -1,0 +1,236 @@
+@page "/transport/driver"
+@inherits AppPage
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Driver mode</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-1">Driver mode</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    For a bus without a GPS tracker: open this page on the driver's or helper's phone, choose the bus and press <b>Start trip</b>.
+    The phone sends the bus's position every @SendEverySeconds seconds while the page stays open, so the office and parents see it on the map.
+    Keep the screen on and the phone charged.
+</MudText>
+
+<MudPaper Class="pa-4 mb-3" Elevation="1">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="7">
+            <MudSelect T="Guid?" Label="Bus" Value="vehicleId" ValueChanged="VehicleChanged" ToStringFunc="@(id => vehicles.FirstOrDefault(v => v.Id == id) is { } v ? $"{v.Name} ({v.RegistrationNo})" : "")" Variant="Variant.Outlined" Disabled="sharing">
+                @foreach (var v in vehicles)
+                {
+                    <MudSelectItem T="Guid?" Value="v.Id">@v.Name (@v.RegistrationNo)@(v.RouteName is null ? "" : $" — {v.RouteName}")</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5" Class="d-flex align-center">
+            @if (!sharing)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Large" FullWidth="true" StartIcon="@Icons.Material.Filled.PlayArrow"
+                           Disabled="@(vehicleId is null)" OnClick="Start">Start trip</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Large" FullWidth="true" StartIcon="@Icons.Material.Filled.Stop" OnClick="Stop">End trip</MudButton>
+            }
+        </MudItem>
+    </MudGrid>
+    @if (vehicles.Count == 0 && loaded)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-2">No bus is set up for you yet. Ask the transport office.</MudAlert>
+    }
+</MudPaper>
+
+@if (geoError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">
+        @geoError Location must be allowed for this site (and the site must open over https).
+    </MudAlert>
+}
+
+@if (sharing || last is not null)
+{
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="6" md="3">
+            <MudPaper Class="pa-3" Elevation="1">
+                <MudText Typo="Typo.caption">Status</MudText>
+                <MudText Color="@(sharing && SentRecently ? Color.Success : Color.Warning)" Class="sm-driver-big">@(sharing ? (SentRecently ? "LIVE" : "WAIT…") : "OFF")</MudText>
+                <MudText Typo="Typo.caption">@(lastSentUtc is null ? "Nothing sent yet" : $"Sent {Format.Time(lastSentUtc)} · {sent} fixes")</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudPaper Class="pa-3" Elevation="1">
+                <MudText Typo="Typo.caption">Speed</MudText>
+                <MudText Class="sm-driver-big" Color="@(speed > 60 ? Color.Error : Color.Default)">@(speed is null ? "—" : $"{speed:0}")<small style="font-size:1rem"> km/h</small></MudText>
+                <MudText Typo="Typo.caption">Accuracy @(accuracy is null ? "—" : $"±{accuracy:0} m")</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-3" Elevation="1">
+                <MudText Typo="Typo.caption">Next stop</MudText>
+                <MudText Class="sm-driver-big" Style="font-size:1.8rem">@(last?.NextStop ?? "—")</MudText>
+                <MudText Typo="Typo.caption">@(last?.EtaMinutes is null ? "" : $"About {last.EtaMinutes} min away")@(live is null ? "" : $" · {live.OnBoard} on board · {live.Stops.Count(s => s.Passed)}/{live.Stops.Count} stops done")</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@foreach (var a in alerts.Take(4))
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-1">@a</MudAlert>
+}
+
+<MudPaper Elevation="1" Class="pa-0 mt-2" Style="overflow:hidden">
+    <div id="@MapId" class="sm-map small"></div>
+</MudPaper>
+
+@code {
+    private const string MapId = "sm-driver-map";
+    private const int SendEverySeconds = 10;
+    private List<CrewVehicle> vehicles = [];
+    private Guid? vehicleId;
+    private bool loaded, sharing, mapReady, sending;
+    private int watchId = -1, sent;
+    private double? speed, accuracy;
+    private (double Lat, double Lng, double? Speed, double? Heading, double? Accuracy)? fix;
+    private DateTime? lastSentUtc;
+    private PingResult? last;
+    private LiveVehicle? live;
+    private string? geoError;
+    private readonly List<string> alerts = [];
+    private DotNetObjectReference<DriverMode>? self;
+    private PeriodicTimer? timer;
+    private CancellationTokenSource? cts;
+
+    private bool SentRecently => lastSentUtc is { } t && DateTime.UtcNow - t < TimeSpan.FromSeconds(SendEverySeconds * 3);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Run(async () => vehicles = await Api.GetAsync<List<CrewVehicle>>("api/transport/crew/vehicles"));
+        if (vehicles.Count == 1) vehicleId = vehicles[0].Id;
+        loaded = true;
+        await LoadLive();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            mapReady = await JS.InvokeAsync<bool>("smMap.create", MapId);
+            await Draw();
+        }
+    }
+
+    private async Task VehicleChanged(Guid? id)
+    {
+        vehicleId = id;
+        last = null;
+        await JS.InvokeVoidAsync("smMap.refit", MapId);
+        await LoadLive();
+    }
+
+    private async Task Start()
+    {
+        if (vehicleId is null) return;
+        geoError = null;
+        sharing = true;
+        self ??= DotNetObjectReference.Create(this);
+        watchId = await JS.InvokeAsync<int>("smGeo.watch", self);
+        await JS.InvokeVoidAsync("smGeo.keepAwake", true);
+        cts = new CancellationTokenSource();
+        _ = SendLoop(cts.Token);
+        Snackbar.Add("Trip started — the bus is now on the live map.", Severity.Success);
+    }
+
+    private async Task Stop()
+    {
+        sharing = false;
+        cts?.Cancel();
+        await JS.InvokeVoidAsync("smGeo.clear", watchId);
+        await JS.InvokeVoidAsync("smGeo.keepAwake", false);
+        watchId = -1;
+        Snackbar.Add("Trip ended. The bus shows as offline after 3 minutes.", Severity.Info);
+    }
+
+    [JSInvokable]
+    public async Task OnPosition(double lat, double lng, double? speedKmh, double? heading, double? acc)
+    {
+        fix = (lat, lng, speedKmh, heading, acc);
+        speed = speedKmh ?? speed;
+        accuracy = acc;
+        geoError = null;
+        if (lastSentUtc is null) await Send(); // first fix goes at once
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public Task OnGeoError(string message)
+    {
+        geoError = message;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task SendLoop(CancellationToken ct)
+    {
+        timer?.Dispose();
+        timer = new PeriodicTimer(TimeSpan.FromSeconds(SendEverySeconds));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                await Send();
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task Send()
+    {
+        if (!sharing || fix is not { } f || vehicleId is not { } id || sending) return;
+        sending = true;
+        try
+        {
+            last = await Api.PostAsync<PingResult>($"api/transport/vehicles/{id}/ping", new PingRequest(f.Lat, f.Lng, f.Speed, f.Heading, f.Accuracy));
+            lastSentUtc = DateTime.UtcNow;
+            sent++;
+            foreach (var a in last.Alerts) alerts.Insert(0, $"{Format.Time(last.AtUtc)} · {a}");
+            if (sent % 3 == 1) await LoadLive(); else await Draw();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            // Lost signal: keep trying on the next tick; the status turns to WAIT.
+        }
+        finally { sending = false; }
+    }
+
+    private async Task LoadLive()
+    {
+        if (vehicleId is not { } id) return;
+        try { live = await Api.GetAsync<LiveVehicle>($"api/transport/crew/vehicles/{id}/live"); }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException) { }
+        await Draw();
+    }
+
+    private async Task Draw()
+    {
+        if (!mapReady || live is null) return;
+        var v = live;
+        if (fix is { } f) v = v with { Latitude = f.Lat, Longitude = f.Lng, Heading = f.Heading ?? v.Heading, Online = sharing || v.Online, SpeedKmh = speed };
+        await JS.InvokeVoidAsync("smMap.update", MapId, new { vehicles = new[] { MapData.Vehicle(v, true) }, follow = sharing });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        cts?.Cancel();
+        timer?.Dispose();
+        try
+        {
+            if (watchId >= 0) await JS.InvokeVoidAsync("smGeo.clear", watchId);
+            await JS.InvokeVoidAsync("smGeo.keepAwake", false);
+            await JS.InvokeVoidAsync("smMap.dispose", MapId);
+        }
+        catch (JSDisconnectedException) { }
+        self?.Dispose();
+    }
+}

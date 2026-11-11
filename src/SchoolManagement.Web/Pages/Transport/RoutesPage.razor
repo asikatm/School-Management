@@ -1,0 +1,278 @@
+@page "/transport/routes"
+@inherits AppPage
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Routes & stops</PageTitle>
+
+<div class="d-flex align-center mb-1">
+    <MudText Typo="Typo.h4">Routes & stops</MudText>
+    <MudSpacer />
+    @if (CanManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="New">New route</MudButton>
+    }
+</div>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    Each route has a bus, a monthly fee and its stops in pick-up order with times. Stops can carry their own fee (zone pricing).
+    Select a stop and click the map to place it — positions drive the ETA, "bus is near" notices and the off-route alert.
+</MudText>
+
+<MudGrid Spacing="2">
+    <MudItem xs="12" md="4">
+        @foreach (var r in routes)
+        {
+            <MudPaper Class="@($"pa-3 mb-2 sm-bus-card {(r.Id == editingId ? "sel" : "")}")" Elevation="1" @onclick="() => Open(r)">
+                <div class="d-flex align-center">
+                    <div style="flex:1">
+                        <MudText Typo="Typo.subtitle2"><b>@r.Code</b> · @r.Name @if (!r.IsActive) { <MudChip T="string" Size="Size.Small">Inactive</MudChip> }</MudText>
+                        <MudText Typo="Typo.caption">@(r.VehicleName ?? "No bus") · @r.Stops.Count stops · @Format.Money(r.MonthlyFee)/month</MudText>
+                    </div>
+                    <MudChip T="string" Size="Size.Small" Color="@(r.Capacity is { } c && r.Students >= c ? Color.Error : Color.Default)">@r.Students@(r.Capacity is null ? "" : $"/{r.Capacity}")</MudChip>
+                </div>
+            </MudPaper>
+        }
+        @if (routes.Count == 0 && !Busy) { <MudAlert Severity="Severity.Info">No routes yet.</MudAlert> }
+    </MudItem>
+    <MudItem xs="12" md="8">
+        <MudPaper Class="pa-3" Elevation="1" Style="@(editing ? "" : "display:none")">
+            <MudGrid Spacing="2">
+                <MudItem xs="6" sm="3"><MudTextField @bind-Value="code" Label="Code" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!CanManage" Error="HasError(nameof(code))" ErrorText="@ErrorFor(nameof(code))" /></MudItem>
+                <MudItem xs="6" sm="5"><MudTextField @bind-Value="name" Label="Route name" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!CanManage" Error="HasError(nameof(name))" ErrorText="@ErrorFor(nameof(name))" /></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="Guid" @bind-Value="campusId" ToStringFunc="@(id => campuses.FirstOrDefault(c => c.Id == id)?.Name ?? "")" Label="Campus" Variant="Variant.Outlined" Dense="true" ReadOnly="!CanManage">
+                        @foreach (var c in campuses) { <MudSelectItem T="Guid" Value="c.Id">@c.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="5">
+                    <MudSelect T="Guid?" @bind-Value="vehicleId" ToStringFunc="@(id => vehicles.FirstOrDefault(v => v.Id == id)?.Name ?? "")" Label="Bus" Variant="Variant.Outlined" Dense="true" Clearable="true" ReadOnly="!CanManage">
+                        @foreach (var v in vehicles.Where(v => v.CampusId == campusId)) { <MudSelectItem T="Guid?" Value="v.Id">@v.Name (@v.RegistrationNo, @v.Capacity seats)</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee" Label="Monthly fee ৳" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" ReadOnly="!CanManage" /></MudItem>
+                <MudItem xs="6" sm="4" Class="d-flex align-center"><MudSwitch T="bool" @bind-Value="active" Color="Color.Primary" Label="Active" ReadOnly="!CanManage" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="notes" Label="Notes" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!CanManage" /></MudItem>
+            </MudGrid>
+
+            <MudSimpleTable Dense="true" Class="mt-3">
+                <thead><tr><th>#</th><th>Stop</th><th>Landmark</th><th>Pick-up</th><th>Drop</th><th>Fee ৳</th><th>Map</th><th></th></tr></thead>
+                <tbody>
+                    @for (var i = 0; i < stops.Count; i++)
+                    {
+                        var s = stops[i];
+                        var index = i;
+                        <tr style="@(index == selectedStop ? "background:var(--mud-palette-primary-hover)" : "")" @onclick="() => SelectStop(index)">
+                            <td>@(index + 1)</td>
+                            <td><input class="sm-cell" style="min-width:100px" @bind="s.Name" readonly="@(!CanManage)" /></td>
+                            <td><input class="sm-cell" style="min-width:60px" @bind="s.Landmark" readonly="@(!CanManage)" placeholder="—" /></td>
+                            <td><input class="sm-cell" style="width:92px" type="time" @bind="s.Pickup" readonly="@(!CanManage)" /></td>
+                            <td><input class="sm-cell" style="width:92px" type="time" @bind="s.Drop" readonly="@(!CanManage)" /></td>
+                            <td><input class="sm-cell" type="number" min="0" style="width:64px" @bind="s.Fee" readonly="@(!CanManage)" placeholder="@fee.ToString("0")" /></td>
+                            <td style="white-space:nowrap">
+                                @if (s.Lat is null) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">not set</MudChip> }
+                                else
+                                {
+                                    <MudTooltip Text="@($"{s.Lat.Value:0.00000}, {s.Lng!.Value:0.00000}")">
+                                        <MudIcon Icon="@Icons.Material.Filled.Place" Color="Color.Success" Size="Size.Small" />
+                                    </MudTooltip>
+                                }
+                            </td>
+                            <td style="white-space:nowrap">
+                                @if (CanManage)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(index == 0)" OnClick="() => Move(index, -1)" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(index == stops.Count - 1)" OnClick="() => Move(index, 1)" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveStop(index)" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            @if (CanManage)
+            {
+                <div class="d-flex gap-2 mt-2">
+                    <MudButton StartIcon="@Icons.Material.Filled.AddLocationAlt" OnClick="AddStop">Add stop</MudButton>
+                    <MudSpacer />
+                    @if (editingId is not null)
+                    {
+                        <MudButton Color="Color.Error" OnClick="Delete" Disabled="Busy">Delete route</MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="Busy">Save route</MudButton>
+                </div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    @(selectedStop is { } ss && ss < stops.Count ? $"Click the map to place stop {ss + 1} ({stops[ss].Name})." : "Select a stop row, then click the map to place it.")
+                </MudText>
+            }
+        </MudPaper>
+        <MudPaper Elevation="1" Class="pa-0 mt-2" Style="overflow:hidden">
+            <div id="@MapId" class="sm-map small"></div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private const string MapId = "sm-route-map";
+
+    private sealed class StopEdit
+    {
+        public Guid? Id { get; set; }
+        public string Name { get; set; } = "";
+        public string? Landmark { get; set; }
+        public TimeOnly Pickup { get; set; } = new(7, 0);
+        public TimeOnly Drop { get; set; } = new(13, 30);
+        public decimal? Fee { get; set; }
+        public double? Lat { get; set; }
+        public double? Lng { get; set; }
+    }
+
+    private List<BusRouteView> routes = [];
+    private List<VehicleView> vehicles = [];
+    private List<AdminCampusOption> campuses = [];
+    private bool editing, mapReady;
+    private Guid? editingId, vehicleId;
+    private Guid campusId;
+    private string? code, name, notes;
+    private decimal fee;
+    private bool active = true;
+    private List<StopEdit> stops = [];
+    private int? selectedStop;
+    private DotNetObjectReference<RoutesPage>? self;
+
+    private bool CanManage => Session.Has(P.Transport.Manage);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Run(async () =>
+        {
+            campuses = (await Api.GetAsync<List<AdminCampusOption>>("api/campuses")).Where(c => c.IsActive).ToList();
+            vehicles = (await Api.GetAsync<List<VehicleView>>("api/transport/vehicles")).Where(v => v.IsActive).ToList();
+        });
+        await Load();
+        if (routes.FirstOrDefault() is { } first) Open(first);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            mapReady = await JS.InvokeAsync<bool>("smMap.create", MapId);
+            if (mapReady && CanManage)
+            {
+                self = DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("smMap.onClick", MapId, self);
+            }
+        }
+        if (mapReady) await Draw();
+    }
+
+    private async Task Load() => await Run(async () => routes = await Api.GetAsync<List<BusRouteView>>("api/transport/routes"));
+
+    private void Open(BusRouteView r)
+    {
+        editing = true;
+        (editingId, code, name, campusId, vehicleId, fee, active, notes) = (r.Id, r.Code, r.Name, r.CampusId, r.VehicleId, r.MonthlyFee, r.IsActive, r.Notes);
+        stops = r.Stops.OrderBy(s => s.Sequence).Select(s => new StopEdit
+        {
+            Id = s.Id, Name = s.Name, Landmark = s.Landmark, Pickup = s.PickupTime, Drop = s.DropTime, Fee = s.MonthlyFee,
+            Lat = s.Latitude, Lng = s.Longitude
+        }).ToList();
+        selectedStop = stops.Count > 0 ? 0 : null;
+        _ = Refit();
+    }
+
+    private void New()
+    {
+        editing = true;
+        (editingId, code, name, vehicleId, fee, active, notes) = (null, null, null, null, 0, true, null);
+        campusId = campuses.FirstOrDefault()?.Id ?? Guid.Empty;
+        stops = [new StopEdit { Name = "Stop 1" }];
+        selectedStop = 0;
+    }
+
+    private async Task Refit() { if (mapReady) await JS.InvokeVoidAsync("smMap.refit", MapId); }
+
+    private void SelectStop(int i) => selectedStop = i;
+
+    private void AddStop()
+    {
+        var last = stops.LastOrDefault();
+        stops.Add(new StopEdit
+        {
+            Name = $"Stop {stops.Count + 1}",
+            Pickup = last?.Pickup.AddMinutes(5) ?? new TimeOnly(7, 0),
+            Drop = last?.Drop.AddMinutes(-5) ?? new TimeOnly(13, 30)
+        });
+        selectedStop = stops.Count - 1;
+    }
+
+    private void Move(int i, int by) { (stops[i], stops[i + by]) = (stops[i + by], stops[i]); selectedStop = i + by; }
+
+    private void RemoveStop(int i) { stops.RemoveAt(i); selectedStop = stops.Count == 0 ? null : Math.Min(i, stops.Count - 1); }
+
+    [JSInvokable]
+    public Task OnMapClick(double lat, double lng)
+    {
+        if (!editing || selectedStop is not { } i || i >= stops.Count) return Task.CompletedTask;
+        stops[i].Lat = Math.Round(lat, 6);
+        stops[i].Lng = Math.Round(lng, 6);
+        // Move on to the next stop that still needs a position.
+        var next = stops.FindIndex(i + 1, s => s.Lat is null);
+        if (next >= 0) selectedStop = next;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task Draw()
+    {
+        var located = stops.Where(s => s.Lat is not null).ToList();
+        var pick = selectedStop is { } i && i < stops.Count && stops[i].Lat is not null ? stops[i] : null;
+        await JS.InvokeVoidAsync("smMap.update", MapId, new
+        {
+            vehicles = new[]
+            {
+                new
+                {
+                    name = name ?? "", reg = "", lat = (double?)null, lng = (double?)null, online = false, highlight = true,
+                    route = located.Select(s => new[] { s.Lat!.Value, s.Lng!.Value }).ToList(),
+                    stops = stops.Select((s, n) => new { name = $"{n + 1}. {s.Name}", lat = s.Lat, lng = s.Lng, passed = false, time = s.Pickup.ToString("hh:mm tt") }).ToList(),
+                    trail = Array.Empty<double[]>()
+                }
+            },
+            myStop = pick is null ? null : new { name = pick.Name, lat = pick.Lat, lng = pick.Lng, label = "Selected" }
+        });
+    }
+
+    private async Task Save()
+    {
+        var request = new RouteRequest(campusId, code ?? "", name ?? "", vehicleId, fee, active, notes,
+            stops.Select(s => new StopRequest(s.Id, s.Name, s.Landmark, s.Pickup, s.Drop,
+                s.Fee, s.Lat, s.Lng)).ToList());
+        BusRouteView? saved = null;
+        if (await Run(async () => saved = editingId is null
+                ? await Api.PostAsync<BusRouteView>("api/transport/routes", request)
+                : await Api.PutAsync<BusRouteView>($"api/transport/routes/{editingId}", request), "Route saved."))
+        {
+            await Load();
+            if (saved is not null) Open(saved);
+        }
+    }
+
+    private async Task Delete()
+    {
+        if (editingId is null || !await Confirm("Delete route", $"Delete route {code}? Students must be moved off it first.", "Delete")) return;
+        if (await Run(() => Api.DeleteAsync($"api/transport/routes/{editingId}"), "Route deleted."))
+        {
+            editing = false;
+            editingId = null;
+            stops = [];
+            await Load();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("smMap.dispose", MapId); } catch (JSDisconnectedException) { }
+        self?.Dispose();
+    }
+}

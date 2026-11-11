@@ -1,0 +1,118 @@
+@inherits AppPage
+
+<MudDialog>
+    <DialogContent>
+        @if (Current is null)
+        {
+            <MudAutocomplete T="StudentListItem" @bind-Value="student" SearchFunc="Search" Label="Student" Placeholder="Admission no, name or guardian phone"
+                             ToStringFunc="@(s => s is null ? "" : $"{s.Name} ({s.AdmissionNo})")" MinCharacters="2" DebounceInterval="300"
+                             Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-3" />
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                @Current.StudentName (@Current.AdmissionNo) now rides <b>@Current.RouteName</b> from <b>@Current.StopName</b> since @Format.Date(Current.FromDate).
+                @(Mode == "end" ? "Ending closes the service; the month is charged by days used." : "The change closes the current service the day before and starts the new one; the month is split by days.")
+            </MudAlert>
+        }
+        @if (Mode != "end")
+        {
+            <MudSelect T="Guid?" Value="routeId" ValueChanged="RouteChanged" ToStringFunc="@(id => Routes.FirstOrDefault(r => r.Id == id) is { } r ? $"{r.Code} · {r.Name}" : "")" Label="Route" Variant="Variant.Outlined" Dense="true" Class="mb-2">
+                @foreach (var r in Routes.Where(r => r.IsActive))
+                {
+                    <MudSelectItem T="Guid?" Value="r.Id">@r.Code · @r.Name (@r.Students@(r.Capacity is null ? "" : $"/{r.Capacity}") seats)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" @bind-Value="stopId" ToStringFunc="@(id => Route?.Stops.FirstOrDefault(s => s.Id == id)?.Name ?? "")" Label="Stop" Variant="Variant.Outlined" Dense="true" Class="mb-2" Disabled="@(Route is null)">
+                @foreach (var s in Route?.Stops.OrderBy(s => s.Sequence) ?? Enumerable.Empty<StopView>())
+                {
+                    <MudSelectItem T="Guid?" Value="s.Id">@s.Sequence. @s.Name — @s.PickupTime.ToString("hh:mm tt") / @s.DropTime.ToString("hh:mm tt") · @Format.Money(s.EffectiveFee)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudNumericField T="decimal?" @bind-Value="fee" Label="Monthly fee ৳ (leave empty for the stop's fee)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Min="0" />
+        }
+        <MudDatePicker @bind-Date="date" Label="@(Mode == "end" ? "Last day of service" : "Starts on")" Variant="Variant.Outlined" Margin="Margin.Dense" DateFormat="dd/MM/yyyy" Class="mb-2" />
+        <MudTextField @bind-Value="note" Label="Note" Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+        @if (change is not null)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Charges for @(new DateTime(change.Year, change.Month, 1).ToString("MMMM yyyy"))</MudText>
+            <MudSimpleTable Dense="true">
+                <thead><tr><th>Route / stop</th><th>Days</th><th>Monthly</th><th>Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var l in change.MonthCharges)
+                    {
+                        <tr><td>@l.Route · @l.Stop</td><td>@l.Days</td><td>@Format.Money(l.MonthlyFee)</td><td>@Format.Money(l.Amount)</td></tr>
+                    }
+                    <tr><td colspan="3"><b>Total</b></td><td><b>@Format.Money(change.MonthTotal)</b></td></tr>
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (change is null)
+        {
+            <MudButton OnClick="@(() => MudDialog.Cancel())">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="@(Mode == "end" ? Color.Error : Color.Primary)" OnClick="Save" Disabled="Busy">
+                @(Mode switch { "end" => "End service", "change" => "Change route", _ => "Assign" })
+            </MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => MudDialog.Close(DialogResult.Ok(true)))">Done</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Mode { get; set; } = "assign"; // assign | change | end
+    [Parameter] public TransportAssignmentView? Current { get; set; }
+    [Parameter] public IReadOnlyList<BusRouteView> Routes { get; set; } = [];
+
+    private StudentListItem? student;
+    private Guid? routeId, stopId;
+    private decimal? fee;
+    private DateTime? date = DateTime.Today;
+    private string? note;
+    private ChangeResult? change;
+
+    private BusRouteView? Route => Routes.FirstOrDefault(r => r.Id == routeId);
+
+    private void RouteChanged(Guid? id)
+    {
+        routeId = id;
+        stopId = Route?.Stops.OrderBy(s => s.Sequence).FirstOrDefault()?.Id;
+    }
+
+    private async Task<IEnumerable<StudentListItem>> Search(string text, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        try { return (await Api.GetAsync<PagedResult<StudentListItem>>(ApiClient.Query("api/students", ("search", text.Trim()), ("pageSize", 20)))).Items; }
+        catch (ApiException ex) { Snackbar.Add(ex.Describe(), Severity.Error); return []; }
+    }
+
+    private async Task Save()
+    {
+        if (date is null) return;
+        var day = DateOnly.FromDateTime(date.Value);
+        switch (Mode)
+        {
+            case "end":
+                if (await Run(() => Api.PostAsync<TransportAssignmentView>($"api/transport/assignments/{Current!.Id}/end", new EndRequest(day, note)), "Service ended."))
+                    MudDialog.Close(DialogResult.Ok(true));
+                break;
+            case "change":
+                if (routeId is null || stopId is null) { Snackbar.Add("Choose the new route and stop.", Severity.Warning); return; }
+                await Run(async () => change = await Api.PostAsync<ChangeResult>($"api/transport/assignments/{Current!.Id}/change",
+                    new ChangeRequest(routeId.Value, stopId.Value, day, fee, note)), "Route changed.");
+                break;
+            default:
+                if (student is null || routeId is null || stopId is null) { Snackbar.Add("Choose the student, route and stop.", Severity.Warning); return; }
+                if (await Run(() => Api.PostAsync<TransportAssignmentView>("api/transport/assignments", new AssignRequest(student.Id, routeId.Value, stopId.Value, day, fee, note)),
+                        $"{student.Name} assigned."))
+                    MudDialog.Close(DialogResult.Ok(true));
+                break;
+        }
+    }
+}

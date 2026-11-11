@@ -811,3 +811,26 @@ code {
 
 /* Color.Secondary on text is used for muted helper lines; keep it grey rather than the gold brand colour. */
 .mud-typography.mud-secondary-text { color: var(--mud-palette-text-secondary) !important; }
+
+/* ---- TRN-04 live bus map (Leaflet) */
+.sm-map { height: calc(100vh - 230px); min-height: 420px; width: 100%; }
+.sm-map.small { height: 380px; min-height: 300px; }
+.sm-bus-list { max-height: calc(100vh - 230px); overflow-y: auto; }
+.sm-bus-card { cursor: pointer; border-left: 4px solid transparent; }
+.sm-bus-card.sel { border-left-color: var(--mud-palette-primary); }
+.sm-bus { position: relative; width: 40px; height: 40px; }
+.sm-bus .sm-bus-ico { position: absolute; inset: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px;
+    background: #fff; border: 3px solid #16a34a; border-radius: 50%; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.sm-bus.off .sm-bus-ico { border-color: #94a3b8; filter: grayscale(1); opacity: .8; }
+.sm-bus.hl .sm-bus-ico { border-color: #1d6fb8; }
+.sm-bus.on .sm-bus-ico { animation: sm-pulse 2s infinite; }
+.sm-bus .sm-bus-arrow { position: absolute; inset: 0; transform: rotate(var(--rot)); }
+.sm-bus .sm-bus-arrow::before { content: ""; position: absolute; left: 14px; top: -7px; border: 6px solid transparent; border-bottom: 9px solid #16a34a; }
+.sm-bus.off .sm-bus-arrow { display: none; }
+.sm-bus .sm-bus-label { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 600 11px Inter, sans-serif;
+    background: #0b3d6e; color: #fff; padding: 1px 6px; border-radius: 8px; }
+@keyframes sm-pulse { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.55); } 70% { box-shadow: 0 0 0 12px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
+.sm-driver-big { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
+.sm-scan-input input { font-size: 1.4rem !important; letter-spacing: .05em; }
+.sm-cell { border: 0; border-bottom: 1px solid var(--mud-palette-lines-inputs); background: transparent; color: inherit; font: inherit; font-size: .875rem; padding: 4px 2px; width: 100%; }
+.sm-cell:focus { outline: none; border-bottom: 2px solid var(--mud-palette-primary); }

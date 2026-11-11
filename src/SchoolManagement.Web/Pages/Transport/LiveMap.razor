@@ -1,0 +1,189 @@
+@page "/transport/live"
+@inherits AppPage
+@implements IAsyncDisposable
+@using SchoolManagement.Domain.Transport
+@inject IJSRuntime JS
+
+<PageTitle>Live bus map</PageTitle>
+
+<div class="d-flex align-center flex-wrap gap-2 mb-1">
+    <MudText Typo="Typo.h4">Live bus map</MudText>
+    <MudSpacer />
+    <MudChip T="string" Size="Size.Small" Color="@(stale ? Color.Warning : Color.Success)" Icon="@Icons.Material.Filled.Sensors">
+        @(board is null ? "Connecting…" : stale ? $"Last update {Format.Time(board.AtUtc)}" : $"Live · {Format.Time(board.AtUtc)}")
+    </MudChip>
+    <MudSwitch T="bool" @bind-Value="follow" Color="Color.Primary" Label="Follow selected bus" />
+    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.ZoomOutMap" OnClick="FitAll">Show all</MudButton>
+</div>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    Where every bus is right now, refreshed every @RefreshSeconds seconds from the GPS trackers or the crew's phone (driver mode).
+    Green line = the last 90 minutes; grey dots = stops already passed.
+</MudText>
+
+<MudGrid Spacing="2">
+    <MudItem xs="12" md="4" lg="3">
+        <div class="sm-bus-list">
+            @if (board is { Vehicles.Count: 0 })
+            {
+                <MudAlert Severity="Severity.Info">No active vehicles. Add them under Transport → Vehicles.</MudAlert>
+            }
+            @foreach (var v in Ordered())
+            {
+                <MudPaper Class="@($"pa-3 mb-2 sm-bus-card {(v.VehicleId == selected ? "sel" : "")}")" Elevation="@(v.VehicleId == selected ? 4 : 1)" @onclick="() => Select(v)">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Filled.DirectionsBus" Color="@(v.Online ? Color.Success : Color.Default)" />
+                        <div style="flex:1;min-width:0">
+                            <MudText Typo="Typo.subtitle2"><b>@v.Name</b> <small class="mud-text-secondary">@v.RegistrationNo</small></MudText>
+                            <MudText Typo="Typo.caption">@(v.RouteName ?? "No route") · @Format.Enum(v.Leg)</MudText>
+                        </div>
+                        @if (v.Online)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@(v.SpeedKmh > speedLimit ? Color.Error : Color.Success)">@(v.SpeedKmh is null ? "On" : $"{v.SpeedKmh:0} km/h")</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(v.LastPingUtc is null ? "No signal" : $"Off · {Format.Time(v.LastPingUtc)}")</MudChip>
+                        }
+                    </div>
+                    @if (v.NextStop is not null)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-1">
+                            Next: <b>@v.NextStop</b>@(v.EtaMinutes is null ? "" : $" · ~{v.EtaMinutes} min")
+                        </MudText>
+                    }
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @(v.Stops.Count(s => s.Passed))/@v.Stops.Count stops · @v.OnBoard on board
+                        @if (v.DriverName is not null) { <span> · @v.DriverName @(v.DriverPhone)</span> }
+                    </MudText>
+                    @foreach (var a in v.Alerts.Take(2))
+                    {
+                        <MudAlert Dense="true" Severity="@(a.Type == TransportAlertType.NearStop ? Severity.Info : Severity.Warning)" Class="mt-1">
+                            <small>@Format.Time(a.AtUtc) · @a.Message</small>
+                        </MudAlert>
+                    }
+                </MudPaper>
+            }
+        </div>
+    </MudItem>
+    <MudItem xs="12" md="8" lg="9">
+        <MudPaper Elevation="1" Class="pa-0" Style="overflow:hidden">
+            <div id="@MapId" class="sm-map"></div>
+        </MudPaper>
+        @if (Selected() is { } sel)
+        {
+            <MudPaper Elevation="1" Class="pa-3 mt-2">
+                <MudText Typo="Typo.subtitle1"><b>@sel.Name</b> — @(sel.RouteName ?? "no route") (@Format.Enum(sel.Leg) run)</MudText>
+                <div class="d-flex flex-wrap gap-1 mt-1">
+                    @foreach (var s in sel.Stops)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="@(s.Passed ? Color.Default : s.Name == sel.NextStop ? Color.Primary : Color.Info)"
+                                 Variant="@(s.Passed ? Variant.Outlined : Variant.Filled)">
+                            @s.Sequence. @s.Name · @((sel.Leg == TripLeg.Morning ? s.PickupTime : s.DropTime).ToString("hh:mm tt"))@(s.Passed ? " ✓" : "")
+                        </MudChip>
+                    }
+                </div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Crew: @(sel.DriverName ?? "—") @(sel.DriverPhone) · Helper: @(sel.HelperName ?? "—") @(sel.HelperPhone) ·
+                    Source: @(sel.Source is null ? "—" : Format.Enum(sel.Source.Value)) · Last fix @Format.Time(sel.LastPingUtc)
+                </MudText>
+            </MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private const string MapId = "sm-live-map";
+    private const int RefreshSeconds = 5;
+    private const double speedLimit = 60;
+    private LiveBoard? board;
+    private Guid? selected;
+    private bool follow;
+    private bool stale;
+    private bool mapReady;
+    private PeriodicTimer? timer;
+    private readonly CancellationTokenSource cts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Refresh(showErrors: true);
+        _ = Loop();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            mapReady = await JS.InvokeAsync<bool>("smMap.create", MapId);
+            if (!mapReady) Snackbar.Add("The map could not be loaded.", Severity.Warning);
+            await Draw();
+        }
+    }
+
+    private async Task Loop()
+    {
+        timer = new PeriodicTimer(TimeSpan.FromSeconds(RefreshSeconds));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cts.Token))
+            {
+                await Refresh(showErrors: false);
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task Refresh(bool showErrors)
+    {
+        try
+        {
+            board = await Api.GetAsync<LiveBoard>("api/transport/live");
+            stale = false;
+            if (selected is null && board.Vehicles.FirstOrDefault(v => v.Online) is { } first) selected = first.VehicleId;
+            await Draw();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            stale = true;
+            if (showErrors) Snackbar.Add(ex is ApiException a ? a.Describe() : "The server could not be reached.", Severity.Error);
+        }
+    }
+
+    private IEnumerable<LiveVehicle> Ordered() =>
+        board?.Vehicles.OrderByDescending(v => v.Online).ThenBy(v => v.Name) ?? Enumerable.Empty<LiveVehicle>();
+
+    private LiveVehicle? Selected() => board?.Vehicles.FirstOrDefault(v => v.VehicleId == selected);
+
+    private async Task Draw()
+    {
+        if (!mapReady || board is null || cts.IsCancellationRequested) return;
+        await JS.InvokeVoidAsync("smMap.update", MapId, new
+        {
+            vehicles = board.Vehicles.Select(v => MapData.Vehicle(v, v.VehicleId == selected)).ToList(),
+            follow
+        });
+    }
+
+    private async Task Select(LiveVehicle v)
+    {
+        selected = v.VehicleId;
+        await Draw();
+        if (v.Latitude is not null) await JS.InvokeVoidAsync("smMap.focus", MapId, v.Latitude, v.Longitude);
+    }
+
+    private async Task FitAll()
+    {
+        selected = null;
+        follow = false;
+        await JS.InvokeVoidAsync("smMap.refit", MapId);
+        await Draw();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        cts.Cancel();
+        timer?.Dispose();
+        try { await JS.InvokeVoidAsync("smMap.dispose", MapId); } catch (JSDisconnectedException) { }
+        cts.Dispose();
+    }
+}

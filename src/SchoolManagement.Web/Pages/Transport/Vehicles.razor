@@ -1,0 +1,229 @@
+@page "/transport/vehicles"
+@inherits AppPage
+@using SchoolManagement.Domain.Transport
+
+<PageTitle>Vehicles</PageTitle>
+
+<div class="d-flex align-center mb-1">
+    <MudText Typo="Typo.h4">Vehicles</MudText>
+    <MudSpacer />
+    @if (CanManage)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => Edit(null)">Add vehicle</MudButton>
+    }
+</div>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+    The fleet with its papers (fitness, insurance, tax token, route permit) and the driver's licence — managers get a notice before any of them expire.
+    Pick a vehicle to see its fuel, mileage and maintenance.
+</MudText>
+
+<MudTable T="VehicleView" Items="items" Dense="true" Hover="true" Elevation="1" Loading="Busy" OnRowClick="@(e => Pick(e.Item!))" RowClassFunc="@((v, _) => v.Id == selected?.Id ? "mud-selected-item" : "")">
+    <HeaderContent>
+        <MudTh>Vehicle</MudTh><MudTh>Seats</MudTh><MudTh>Routes</MudTh><MudTh>Crew</MudTh><MudTh>Papers</MudTh><MudTh>Tracking</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>
+            <b>@context.Name</b> @if (!context.IsActive) { <MudChip T="string" Size="Size.Small">Out of service</MudChip> }<br />
+            <small>@context.RegistrationNo · @context.Type @context.Model</small>
+        </MudTd>
+        <MudTd>@context.Students / @context.Capacity</MudTd>
+        <MudTd>@(context.Routes.Count == 0 ? "—" : string.Join(", ", context.Routes))</MudTd>
+        <MudTd><small>@(context.DriverName ?? "—") @context.DriverPhone<br />@(context.HelperName is null ? "" : $"Helper: {context.HelperName} {context.HelperPhone}")</small></MudTd>
+        <MudTd>
+            @foreach (var d in context.Documents.Where(d => d.State != "ok"))
+            {
+                <MudTooltip Text="@(d.Expiry is null ? "Not recorded" : $"{Format.Date(d.Expiry)} ({d.DaysLeft} days)")">
+                    <MudChip T="string" Size="Size.Small" Color="@(d.State switch { "expired" => Color.Error, "due" => Color.Warning, _ => Color.Default })" Variant="@(d.State == "missing" ? Variant.Outlined : Variant.Filled)">
+                        @d.Name @(d.State == "missing" ? "?" : d.State)
+                    </MudChip>
+                </MudTooltip>
+            }
+            @if (context.Documents.All(d => d.State == "ok")) { <MudChip T="string" Size="Size.Small" Color="Color.Success">All valid</MudChip> }
+        </MudTd>
+        <MudTd><small>@(context.GpsDeviceId is null ? "Driver phone" : $"Tracker {context.GpsDeviceId}")</small></MudTd>
+        <MudTd Style="white-space:nowrap;text-align:right">
+            @if (CanManage)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="() => Edit(context)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => Delete(context)" />
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>No vehicles yet.</MudText></NoRecordsContent>
+</MudTable>
+
+@if (selected is not null && summary is not null)
+{
+    <MudPaper Class="pa-4 mt-4" Elevation="1">
+        <div class="d-flex align-center flex-wrap gap-2 mb-2">
+            <MudText Typo="Typo.h6">@selected.Name — running costs @summary.Year</MudText>
+            <MudSpacer />
+            <MudSelect T="int" Value="year" ValueChanged="YearChanged" Label="Year" Dense="true" Variant="Variant.Outlined" Style="max-width:120px">
+                @for (var y = DateTime.Today.Year; y >= DateTime.Today.Year - 4; y--) { var yy = y; <MudSelectItem T="int" Value="yy">@yy</MudSelectItem> }
+            </MudSelect>
+        </div>
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="6" md="2"><MudText Typo="Typo.caption">Fuel</MudText><MudText Typo="Typo.h6">@summary.FuelLitres.ToString("0.#") L</MudText><MudText Typo="Typo.caption">@Format.Money(summary.FuelCost)</MudText></MudItem>
+            <MudItem xs="6" md="2"><MudText Typo="Typo.caption">Distance</MudText><MudText Typo="Typo.h6">@(summary.KmDriven is null ? "—" : $"{summary.KmDriven:#,0} km")</MudText></MudItem>
+            <MudItem xs="6" md="2"><MudText Typo="Typo.caption">Mileage</MudText><MudText Typo="Typo.h6">@(summary.KmPerLitre is null ? "—" : $"{summary.KmPerLitre:0.0} km/L")</MudText></MudItem>
+            <MudItem xs="6" md="2"><MudText Typo="Typo.caption">Maintenance</MudText><MudText Typo="Typo.h6">@Format.Money(summary.MaintenanceCost)</MudText></MudItem>
+            <MudItem xs="6" md="2"><MudText Typo="Typo.caption">Off the road</MudText><MudText Typo="Typo.h6">@summary.DowntimeDays days</MudText></MudItem>
+            <MudItem xs="6" md="2">
+                <MudText Typo="Typo.caption">Next service</MudText>
+                <MudText Typo="Typo.h6" Color="@(summary.NextServiceDate < DateOnly.FromDateTime(DateTime.Today) ? Color.Error : Color.Default)">@(summary.NextServiceDate is null ? "—" : Format.Date(summary.NextServiceDate))</MudText>
+                <MudText Typo="Typo.caption">@(summary.NextServiceOdometer is null ? "" : $"or at {summary.NextServiceOdometer:#,0} km")</MudText>
+            </MudItem>
+        </MudGrid>
+
+        <MudTabs Elevation="0" Rounded="true" PanelClass="pt-3">
+            <MudTabPanel Text="@($"Fuel ({summary.Fuel.Count})")">
+                @if (CanManage)
+                {
+                    <div class="d-flex flex-wrap gap-2 align-center mb-2">
+                        <MudDatePicker @bind-Date="fDate" Label="Date" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" DateFormat="dd/MM/yyyy" />
+                        <MudNumericField @bind-Value="fLitres" Label="Litres" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:110px" />
+                        <MudNumericField @bind-Value="fCost" Label="Cost ৳" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                        <MudNumericField @bind-Value="fOdo" Label="Odometer km" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:140px" />
+                        <MudTextField @bind-Value="fStation" Label="Station" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:200px" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddFuel" Disabled="Busy">Add</MudButton>
+                    </div>
+                }
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead><tr><th>Date</th><th>Litres</th><th>Cost</th><th>Odometer</th><th>km/L</th><th>Station</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var f in summary.Fuel)
+                        {
+                            <tr>
+                                <td>@Format.Date(f.Date)</td><td>@f.Litres.ToString("0.##")</td><td>@Format.Money(f.Cost)</td><td>@(f.Odometer?.ToString("#,0") ?? "—")</td>
+                                <td>@(f.KmPerLitre?.ToString("0.0") ?? "—")</td><td>@f.Station</td>
+                                <td>@if (CanManage) { <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => DeleteLog(f.Id)" /> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudTabPanel>
+            <MudTabPanel Text="@($"Maintenance ({summary.Maintenance.Count})")">
+                @if (CanManage)
+                {
+                    <div class="d-flex flex-wrap gap-2 align-center mb-2">
+                        <MudDatePicker @bind-Date="mDate" Label="Date" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" DateFormat="dd/MM/yyyy" />
+                        <MudSelect T="MaintenanceType" @bind-Value="mType" Label="Type" Dense="true" Variant="Variant.Outlined" Style="max-width:140px">
+                            @foreach (var t in Enum.GetValues<MaintenanceType>()) { <MudSelectItem T="MaintenanceType" Value="t">@t</MudSelectItem> }
+                        </MudSelect>
+                        <MudTextField @bind-Value="mDesc" Label="Work done" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:220px" />
+                        <MudNumericField @bind-Value="mCost" Label="Cost ৳" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                        <MudNumericField @bind-Value="mOdo" Label="Odometer" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                        <MudNumericField @bind-Value="mDown" Label="Days off road" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                        <MudDatePicker @bind-Date="mNext" Label="Next due" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:150px" DateFormat="dd/MM/yyyy" />
+                        <MudNumericField @bind-Value="mNextOdo" Label="…or at km" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                        <MudTextField @bind-Value="mGarage" Label="Garage" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:160px" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMaintenance" Disabled="Busy">Add</MudButton>
+                    </div>
+                }
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead><tr><th>Date</th><th>Type</th><th>Work</th><th>Cost</th><th>Odometer</th><th>Off road</th><th>Next due</th><th>Garage</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var m in summary.Maintenance)
+                        {
+                            <tr>
+                                <td>@Format.Date(m.Date)</td><td>@m.Type</td><td>@m.Description</td><td>@Format.Money(m.Cost)</td><td>@(m.Odometer?.ToString("#,0") ?? "—")</td>
+                                <td>@m.DowntimeDays d</td><td>@(m.NextDueDate is null ? "" : Format.Date(m.NextDueDate)) @(m.NextDueOdometer is null ? "" : $"{m.NextDueOdometer:#,0} km")</td><td>@m.Garage</td>
+                                <td>@if (CanManage) { <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => DeleteLog(m.Id)" /> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudTabPanel>
+        </MudTabs>
+    </MudPaper>
+}
+
+@code {
+    private List<VehicleView> items = [];
+    private List<AdminCampusOption> campuses = [];
+    private VehicleView? selected;
+    private VehicleSummary? summary;
+    private int year = DateTime.Today.Year;
+
+    private DateTime? fDate = DateTime.Today, mDate = DateTime.Today, mNext;
+    private decimal fLitres, fCost, mCost;
+    private int? fOdo, mOdo, mNextOdo;
+    private int mDown;
+    private string? fStation, mDesc, mGarage;
+    private MaintenanceType mType;
+
+    private bool CanManage => Session.Has(P.Transport.Manage);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Run(async () => campuses = (await Api.GetAsync<List<AdminCampusOption>>("api/campuses")).Where(c => c.IsActive).ToList());
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        await Run(async () => items = await Api.GetAsync<List<VehicleView>>("api/transport/vehicles"));
+        selected = items.FirstOrDefault(v => v.Id == selected?.Id);
+    }
+
+    private async Task Pick(VehicleView v)
+    {
+        selected = v;
+        await LoadSummary();
+    }
+
+    private async Task YearChanged(int y) { year = y; await LoadSummary(); }
+
+    private async Task LoadSummary()
+    {
+        if (selected is null) return;
+        await Run(async () => summary = await Api.GetAsync<VehicleSummary>($"api/transport/vehicles/{selected.Id}/summary?year={year}"));
+    }
+
+    private async Task Edit(VehicleView? v)
+    {
+        var dialog = await Dialogs.ShowAsync<VehicleDialog>(v is null ? "Add vehicle" : $"Edit {v.Name}",
+            new DialogParameters<VehicleDialog> { { x => x.Vehicle, v }, { x => x.Campuses, campuses } },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false }) await Load();
+    }
+
+    private async Task Delete(VehicleView v)
+    {
+        if (!await Confirm("Remove vehicle", $"Remove {v.Name} ({v.RegistrationNo})? Its history is kept.", "Remove")) return;
+        if (await Run(() => Api.DeleteAsync($"api/transport/vehicles/{v.Id}"), "Vehicle removed."))
+        {
+            if (selected?.Id == v.Id) { selected = null; summary = null; }
+            await Load();
+        }
+    }
+
+    private async Task AddFuel()
+    {
+        if (selected is null || fDate is null) return;
+        if (await Run(() => Api.PostAsync<FuelView>($"api/transport/vehicles/{selected.Id}/fuel",
+                new FuelRequest(DateOnly.FromDateTime(fDate.Value), fLitres, fCost, fOdo, fStation, null)), "Fuel added."))
+        {
+            (fLitres, fCost, fOdo, fStation) = (0, 0, null, null);
+            await LoadSummary();
+        }
+    }
+
+    private async Task AddMaintenance()
+    {
+        if (selected is null || mDate is null) return;
+        if (await Run(() => Api.PostAsync<MaintenanceView>($"api/transport/vehicles/{selected.Id}/maintenance",
+                new MaintenanceRequest(DateOnly.FromDateTime(mDate.Value), mType, mDesc ?? "", mCost, mOdo, mDown,
+                    mNext is null ? null : DateOnly.FromDateTime(mNext.Value), mNextOdo, mGarage)), "Maintenance added."))
+        {
+            (mDesc, mCost, mOdo, mDown, mNext, mNextOdo, mGarage) = (null, 0, null, 0, null, null, null);
+            await LoadSummary();
+        }
+    }
+
+    private async Task DeleteLog(Guid id)
+    {
+        if (!await Confirm("Delete entry", "Delete this log entry?", "Delete")) return;
+        if (await Run(() => Api.DeleteAsync($"api/transport/logs/{id}"), "Deleted.")) await LoadSummary();
+    }
+}

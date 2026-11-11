@@ -11,6 +11,7 @@ using SchoolManagement.Domain.Identity;
 using SchoolManagement.Domain.Learning;
 using SchoolManagement.Domain.Notifications;
 using SchoolManagement.Domain.Students;
+using SchoolManagement.Domain.Transport;
 
 namespace SchoolManagement.Infrastructure.Persistence;
 
@@ -26,7 +27,7 @@ internal static class ModelConfiguration
     [
         typeof(GradeBand), typeof(RolePermission), typeof(ApprovalStep), typeof(ApprovalDecision),
         typeof(ApplicationGuardian), typeof(AdmissionInvoiceLine), typeof(EnquiryActivity), typeof(TestCandidate),
-        typeof(Term), typeof(UserRoleAssignment), typeof(ExamClass), typeof(ExamPaperComponent)
+        typeof(Term), typeof(UserRoleAssignment), typeof(ExamClass), typeof(ExamPaperComponent), typeof(RouteStop)
     ];
 
     public static void Configure(ModelBuilder b)
@@ -41,6 +42,8 @@ internal static class ModelConfiguration
         ConfigureAttendance(b);
         ConfigureLearning(b);
         ConfigureExams(b);
+
+        ConfigureTransport(b);
 
         b.Entity<ProfileUpdateRequest>(e =>
         {
@@ -65,6 +68,93 @@ internal static class ModelConfiguration
             e.HasIndex(x => x.PublishedAtUtc);
             e.HasOne<Campus>().WithMany().HasForeignKey(x => x.CampusId);
             e.HasOne<YearGroup>().WithMany().HasForeignKey(x => x.YearGroupId);
+        });
+    }
+
+    private static void ConfigureTransport(ModelBuilder b)
+    {
+        b.Entity<Vehicle>(e =>
+        {
+            e.Property(x => x.RegistrationNo).HasMaxLength(Code);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Model).HasMaxLength(100);
+            e.Property(x => x.DriverName).HasMaxLength(Name);
+            e.Property(x => x.DriverPhone).HasMaxLength(Phone);
+            e.Property(x => x.DriverLicenseNo).HasMaxLength(Code);
+            e.Property(x => x.HelperName).HasMaxLength(Name);
+            e.Property(x => x.HelperPhone).HasMaxLength(Phone);
+            e.Property(x => x.GpsDeviceId).HasMaxLength(64);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => x.RegistrationNo).IsUnique();
+            e.HasIndex(x => x.GpsDeviceId);
+        });
+
+        b.Entity<TransportRoute>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(Code);
+            e.Property(x => x.Name).HasMaxLength(Name);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => new { x.CampusId, x.Code }).IsUnique();
+            e.HasMany(x => x.Stops).WithOne().HasForeignKey(x => x.RouteId);
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
+        });
+
+        b.Entity<RouteStop>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Name);
+            e.Property(x => x.Landmark).HasMaxLength(Name);
+            e.HasIndex(x => new { x.RouteId, x.Sequence });
+        });
+
+        b.Entity<TransportAssignment>(e =>
+        {
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.HasIndex(x => new { x.StudentId, x.FromDate });
+            e.HasIndex(x => new { x.RouteId, x.ToDate });
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId);
+            e.HasOne<TransportRoute>().WithMany().HasForeignKey(x => x.RouteId);
+            e.HasOne<RouteStop>().WithMany().HasForeignKey(x => x.StopId);
+            e.HasOne<AcademicYear>().WithMany().HasForeignKey(x => x.AcademicYearId);
+        });
+
+        b.Entity<GpsPing>(e =>
+        {
+            e.HasIndex(x => new { x.VehicleId, x.AtUtc });
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
+        });
+
+        b.Entity<TransportAlert>(e =>
+        {
+            e.Property(x => x.Message).HasMaxLength(500);
+            e.Property(x => x.Key).HasMaxLength(200);
+            e.HasIndex(x => new { x.VehicleId, x.Date, x.Type });
+            e.HasIndex(x => new { x.Key, x.Date });
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
+        });
+
+        b.Entity<BoardingScan>(e =>
+        {
+            e.HasIndex(x => new { x.Date, x.VehicleId });
+            e.HasIndex(x => new { x.StudentId, x.Date });
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId);
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
+        });
+
+        b.Entity<FuelLog>(e =>
+        {
+            e.Property(x => x.Litres).HasPrecision(10, 2);
+            e.Property(x => x.Station).HasMaxLength(Name);
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.HasIndex(x => new { x.VehicleId, x.Date });
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
+        });
+
+        b.Entity<MaintenanceLog>(e =>
+        {
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Garage).HasMaxLength(Name);
+            e.HasIndex(x => new { x.VehicleId, x.Date });
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId);
         });
     }
 

@@ -92,6 +92,18 @@ public static class Permissions
         public const string Student = "portal.student";
     }
 
+    public static class Transport
+    {
+        /// <summary>See routes, vehicles, the live map, scans and transport reports.</summary>
+        public const string View = "transport.view";
+
+        /// <summary>Vehicles, routes and stops, student assignment, fuel and maintenance logs.</summary>
+        public const string Manage = "transport.manage";
+
+        /// <summary>Boarding/alighting scans and driver mode (send the bus's location from a phone).</summary>
+        public const string Operate = "transport.operate";
+    }
+
     public static class Notices
     {
         /// <summary>Post, change and remove notices on the notice board.</summary>

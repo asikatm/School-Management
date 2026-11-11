@@ -30,6 +30,33 @@ public sealed class DataSeeder(AppDbContext db, IPasswordHasher hasher, IConfigu
         await SeedAcademicsAsync(ct);
         await SeedAttendanceAsync(ct);
         await SeedLearningAndExamsAsync(ct);
+        await SeedTransportAsync(ct);
+    }
+
+    /// <summary>TRN defaults: alert thresholds, the GPS tracker key and the bus messages to guardians.</summary>
+    private async Task SeedTransportAsync(CancellationToken ct)
+    {
+        if (!await db.Campuses.AnyAsync(ct)) return;
+        await EnsureSettingAsync(SettingKeys.TransportSpeedLimitKmh, "60", "TRN-04: a bus above this speed raises a speeding alert", ct);
+        await EnsureSettingAsync(SettingKeys.TransportStopRadiusMetres, "300", "TRN-04: guardians are told the bus is near their stop within this distance", ct);
+        await EnsureSettingAsync(SettingKeys.TransportOffRouteMetres, "700", "TRN-04: further than this from the route raises a route-deviation alert", ct);
+        await EnsureSettingAsync(SettingKeys.TransportExpiryAlertDays, "30", "TRN-01: days before a vehicle paper or driving licence expires to start warning", ct);
+        await EnsureSettingAsync(SettingKeys.TransportScanSms, "false", "TRN-05: also send an SMS (not only in-app) when a child boards or leaves the bus", ct);
+        // A fresh random key per installation; GPS trackers send it in the X-Device-Key header.
+        await EnsureSettingAsync(SettingKeys.TransportGpsKey, Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
+            "TRN-04: secret key GPS trackers send as X-Device-Key (keep private; change it if it leaks)", ct);
+
+        await EnsureTemplateAsync(TemplateCodes.BusNearStop, NotificationChannel.InApp, "en", "Bus near your stop",
+            "{{Vehicle}} is about {{Minutes}} min from {{Stop}}.", ct);
+        await EnsureTemplateAsync(TemplateCodes.BusNearStop, NotificationChannel.InApp, "bn", "বাস আপনার স্টপের কাছে",
+            "{{Vehicle}} {{Stop}} থেকে প্রায় {{Minutes}} মিনিট দূরে।", ct);
+        await EnsureTemplateAsync(TemplateCodes.BusScan, NotificationChannel.InApp, "en", "School bus",
+            "{{ChildName}} {{Action}} {{Vehicle}} at {{Time}}.", ct);
+        await EnsureTemplateAsync(TemplateCodes.BusScan, NotificationChannel.InApp, "bn", "স্কুল বাস",
+            "{{ChildName}} {{Time}}-এ {{Vehicle}} {{ActionBn}}।", ct);
+        await EnsureTemplateAsync(TemplateCodes.BusScan, NotificationChannel.Sms, "en", null, "{{ChildName}} {{Action}} {{Vehicle}} at {{Time}}.", ct);
+        await EnsureTemplateAsync(TemplateCodes.BusScan, NotificationChannel.Sms, "bn", null, "{{ChildName}} {{Time}}-এ {{Vehicle}} {{ActionBn}}।", ct);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>LRN and EXM defaults: gradebook categories and weights, exam and homework rules, and their message templates.</summary>
@@ -353,7 +380,8 @@ public sealed class DataSeeder(AppDbContext db, IPasswordHasher hasher, IConfigu
                 Permissions.Attendance.View, Permissions.Attendance.Take, Permissions.Attendance.Edit, Permissions.Attendance.ApproveLeave,
                 Permissions.Attendance.Staff, Permissions.StaffLeave.Manage,
                 Permissions.Learning.View, Permissions.Learning.Teach, Permissions.Learning.Manage, Permissions.Learning.Moderate,
-                Permissions.Exams.View, Permissions.Exams.Manage, Permissions.Exams.Marks, Permissions.Exams.Moderate, Permissions.Notices.Manage
+                Permissions.Exams.View, Permissions.Exams.Manage, Permissions.Exams.Marks, Permissions.Exams.Moderate, Permissions.Notices.Manage,
+                Permissions.Transport.View
             ],
             [RoleNames.HeadOfSection] =
             [
@@ -394,7 +422,11 @@ public sealed class DataSeeder(AppDbContext db, IPasswordHasher hasher, IConfigu
                 Permissions.Notifications.View, Permissions.Notifications.Send, Permissions.Academic.View
             ],
             [RoleNames.Librarian] = [Permissions.Students.View, Permissions.Academic.View],
-            [RoleNames.TransportInCharge] = [Permissions.Students.View, Permissions.Academic.View],
+            [RoleNames.TransportInCharge] =
+            [
+                Permissions.Students.View, Permissions.Academic.View,
+                Permissions.Transport.View, Permissions.Transport.Manage, Permissions.Transport.Operate
+            ],
             [RoleNames.Parent] = [Permissions.Portal.Parent],
             [RoleNames.Student] = [Permissions.Portal.Student]
         };
@@ -708,6 +740,12 @@ public static class SettingKeys
     public const string ExamGpaZeroOnFail = "Exams:GpaZeroOnFail";
     public const string ExamMaxFailedForPromotion = "Exams:MaxFailedForPromotion";
     public const string PrincipalName = "ReportCard:PrincipalName";
+    public const string TransportSpeedLimitKmh = "Transport:SpeedLimitKmh";
+    public const string TransportStopRadiusMetres = "Transport:StopRadiusMetres";
+    public const string TransportOffRouteMetres = "Transport:OffRouteMetres";
+    public const string TransportExpiryAlertDays = "Transport:ExpiryAlertDays";
+    public const string TransportScanSms = "Transport:ScanSms";
+    public const string TransportGpsKey = "Transport:GpsDeviceKey";
 }
 
 public static class TemplateCodes
@@ -729,4 +767,6 @@ public static class TemplateCodes
     public const string HomeworkDue = "LRN_HOMEWORK_DUE";
     public const string ExamSchedulePublished = "EXM_SCHEDULE_PUBLISHED";
     public const string ResultPublished = "EXM_RESULT_PUBLISHED";
+    public const string BusNearStop = "TRN_BUS_NEAR_STOP";
+    public const string BusScan = "TRN_BUS_SCAN";
 }
